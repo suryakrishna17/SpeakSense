@@ -41,7 +41,7 @@ FEATURE_CATALOGUE: dict[str, dict] = {
         "count": 39,
     },
     "Pitch (F0)": {
-        "description": "Fundamental frequency statistics of vocal fold vibration estimated via pYIN.",
+        "description": "Fundamental frequency statistics of vocal fold vibration estimated via Praat autocorrelation.",
         "features": ["f0_mean_hz", "f0_std_hz", "f0_min_hz", "f0_max_hz", "f0_range_hz"],
         "unit": "Hz",
         "relevance": "Typical ranges: Adult male ~85–180 Hz, adult female ~165–255 Hz, child ~250–400 Hz.",
@@ -146,46 +146,27 @@ def extract_mfcc_features(y: np.ndarray, sr: int) -> dict[str, float]:
     return features
 
 
-def extract_pitch_features_and_track(
-    y: np.ndarray, sr: int
-) -> tuple[dict[str, float], np.ndarray, np.ndarray]:
-    """Run pYIN once and return summary stats plus raw (f0, voiced_flag) arrays."""
-    f0, voiced_flag, _ = librosa.pyin(
-        y,
-        fmin=50,
-        fmax=500,
-        sr=sr,
-        frame_length=2048,
-        hop_length=512,
-    )
-    valid = f0[voiced_flag & ~np.isnan(f0)]
-    if len(valid) == 0:
-        stats = {
-            "f0_mean_hz": 0.0,
-            "f0_std_hz": 0.0,
-            "f0_min_hz": 0.0,
-            "f0_max_hz": 0.0,
-            "f0_range_hz": 0.0,
-        }
-    else:
-        stats = {
-            "f0_mean_hz": _clean_float(np.mean(valid), 3),
-            "f0_std_hz": _clean_float(np.std(valid), 3),
-            "f0_min_hz": _clean_float(np.min(valid), 3),
-            "f0_max_hz": _clean_float(np.max(valid), 3),
-            "f0_range_hz": _clean_float(np.max(valid) - np.min(valid), 3),
-        }
-    return stats, f0, voiced_flag
+def extract_pitch_and_praat_features(
+    audio_path: str,
+) -> tuple[dict[str, float], dict[str, float], np.ndarray, np.ndarray]:
+    """Extract Pitch (F0), Jitter, Shimmer (in dB), HNR, and Formants in one Praat pass.
 
-
-def extract_praat_features(audio_path: str) -> dict[str, float]:
-    """Extract Jitter, Shimmer (correctly in dB!), HNR, and Formants in one Sound load.
+    Uses Praat's compiled C++ autocorrelation pitch tracker (the clinical SLP
+    reference standard), which is orders of magnitude faster and leaner than
+    librosa.pyin on fractional-vCPU cloud hosts (e.g., Render Free).
 
     Note: In Praat, "Get shimmer (local)" returns a dimensionless ratio (0–1),
     whereas "Get shimmer (local_dB)" returns decibels matching the 0.35 dB
     clinical cutoff.
     """
-    defaults = {
+    pitch_defaults = {
+        "f0_mean_hz": 0.0,
+        "f0_std_hz": 0.0,
+        "f0_min_hz": 0.0,
+        "f0_max_hz": 0.0,
+        "f0_range_hz": 0.0,
+    }
+    praat_defaults = {
         "jitter_local_pct": 0.0,
         "jitter_rap_pct": 0.0,
         "jitter_ppq5_pct": 0.0,
@@ -197,13 +178,38 @@ def extract_praat_features(audio_path: str) -> dict[str, float]:
         "f2_mean_hz": 0.0,
         "f3_mean_hz": 0.0,
     }
+    empty_track = np.array([], dtype=np.float32)
+    empty_flags = np.array([], dtype=bool)
+
     try:
         sound = parselmouth.Sound(audio_path)
     except Exception as exc:
         print(f"  Praat Sound load failed: {exc}")
-        return defaults
+        return pitch_defaults, praat_defaults, empty_track, empty_flags
 
-    feats = dict(defaults)
+    pitch_stats = dict(pitch_defaults)
+    f0_arr = empty_track
+    voiced_flags = empty_flags
+
+    # Pitch (F0) contour via Praat Boersma autocorrelation
+    try:
+        pitch = sound.to_pitch(time_step=0.01, pitch_floor=50.0, pitch_ceiling=500.0)
+        raw_f0 = np.asarray(pitch.selected_array["frequency"], dtype=np.float64)
+        voiced_flags = raw_f0 > 0.0
+        f0_arr = np.where(voiced_flags, raw_f0, np.nan)
+        valid = raw_f0[voiced_flags]
+        if valid.size > 0:
+            pitch_stats = {
+                "f0_mean_hz": _clean_float(np.mean(valid), 3),
+                "f0_std_hz": _clean_float(np.std(valid), 3),
+                "f0_min_hz": _clean_float(np.min(valid), 3),
+                "f0_max_hz": _clean_float(np.max(valid), 3),
+                "f0_range_hz": _clean_float(np.max(valid) - np.min(valid), 3),
+            }
+    except Exception as exc:
+        print(f"  Pitch extraction failed: {exc}")
+
+    feats = dict(praat_defaults)
 
     # Voice quality: jitter, shimmer (dB + APQ %), HNR
     try:
@@ -263,7 +269,7 @@ def extract_praat_features(audio_path: str) -> dict[str, float]:
     except Exception as exc:
         print(f"  Formant extraction failed: {exc}")
 
-    return feats
+    return pitch_stats, feats, f0_arr, voiced_flags
 
 
 def extract_spectral_features(y: np.ndarray, sr: int) -> dict[str, float]:
@@ -330,14 +336,17 @@ def build_contours(
 
     # Pitch contour (None for unvoiced frames so chart breaks cleanly)
     n_frames = len(f0)
-    f0_clean = np.where(voiced_flag & ~np.isnan(f0), f0, np.nan)
     f0_sampled: list[float | None] = []
-    for i in range(n_points):
-        lo = int(i * n_frames / n_points)
-        hi = max(lo + 1, int((i + 1) * n_frames / n_points))
-        window = f0_clean[lo:hi]
-        valid = window[~np.isnan(window)]
-        f0_sampled.append(_clean_float(np.median(valid), 1) if len(valid) > 0 else None)
+    if n_frames > 0:
+        f0_clean = np.where(voiced_flag & ~np.isnan(f0), f0, np.nan)
+        for i in range(n_points):
+            lo = int(i * n_frames / n_points)
+            hi = max(lo + 1, int((i + 1) * n_frames / n_points))
+            window = f0_clean[lo:hi]
+            valid = window[~np.isnan(window)]
+            f0_sampled.append(_clean_float(np.median(valid), 1) if len(valid) > 0 else None)
+    else:
+        f0_sampled = [None] * n_points
 
     # Energy envelope in dBFS relative to peak frame
     peak_rms = float(np.max(rms)) if len(rms) else 0.0
@@ -383,9 +392,9 @@ def extract_all_features(
 
     features: dict = {"filename": audio_path}
     features.update(extract_mfcc_features(y, sr))
-    pitch_stats, f0, voiced_flag = extract_pitch_features_and_track(y, sr)
+    pitch_stats, praat_feats, f0, voiced_flag = extract_pitch_and_praat_features(audio_path)
     features.update(pitch_stats)
-    features.update(extract_praat_features(audio_path))
+    features.update(praat_feats)
     features.update(extract_spectral_features(y, sr))
     energy, temporal, rms = extract_energy_and_temporal(y, sr)
     features.update(energy)

@@ -26,15 +26,25 @@ def load_and_normalize(
     max_duration_sec: float | None = MAX_DURATION_SEC,
 ) -> tuple[np.ndarray, int]:
     """Load an audio file, trim to max_duration_sec, and normalize to mono 16 kHz."""
+    # Fast path for standard mono/stereo 16 kHz WAV/FLAC via soundfile (avoids lazy librosa load)
     try:
-        y, sr = librosa.load(
-            audio_path,
-            sr=target_sr,
-            mono=True,
-            duration=max_duration_sec,
-        )
+        info = sf.info(audio_path)
+        if info.samplerate == target_sr:
+            max_frames = int(max_duration_sec * info.samplerate) if max_duration_sec else -1
+            data, sr = sf.read(audio_path, frames=max_frames, dtype="float32", always_2d=False)
+            y = np.mean(data, axis=1) if data.ndim > 1 else data
+        else:
+            raise RuntimeError("needs resample")
     except Exception:
-        y, sr = _load_with_ffmpeg(audio_path, target_sr=target_sr, max_duration_sec=max_duration_sec)
+        try:
+            y, sr = librosa.load(
+                audio_path,
+                sr=target_sr,
+                mono=True,
+                duration=max_duration_sec,
+            )
+        except Exception:
+            y, sr = _load_with_ffmpeg(audio_path, target_sr=target_sr, max_duration_sec=max_duration_sec)
 
     if y.size == 0:
         raise ValueError("Audio file contains no decodable samples.")
