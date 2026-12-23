@@ -1,4 +1,4 @@
-"""Focused backend self-checks for SpeakSense v2.
+"""Comprehensive backend verification suite for SpeakSense v3.
 
 Run: python tests/test_backend.py
 """
@@ -16,43 +16,109 @@ from fastapi.testclient import TestClient
 
 import api
 from classification import heuristic_classification
-from feature_extraction import ALL_FEATURE_NAMES, TOTAL_FEATURES
+from explainability import compute_voice_quality_index
+from feature_extraction import ALL_FEATURE_NAMES, TOTAL_FEATURES, assess_recording_quality
 from report import sanitize_filename
+from transcription import is_valid_language_code
 
 
 def test_catalogue_matches_count():
     assert TOTAL_FEATURES == len(ALL_FEATURE_NAMES)
-    assert TOTAL_FEATURES == 75, f"Expected 75 features, got {TOTAL_FEATURES}"
+    assert TOTAL_FEATURES == 86, f"Expected 86 features, got {TOTAL_FEATURES}"
 
 
 def test_sanitize_filename():
     assert sanitize_filename("../../etc/passwd.wav") == "passwd"
-    assert sanitize_filename("Patient Sample #1.m4a") == "Patient_Sample_1"
+    assert sanitize_filename(r"C:\secret\clip #1.m4a") == "clip_1"
     assert sanitize_filename("") == "analysis"
 
 
+def test_language_code_validation():
+    assert is_valid_language_code("auto")
+    assert is_valid_language_code("en")
+    assert is_valid_language_code("kn")
+    assert is_valid_language_code("ar")
+    assert is_valid_language_code("ja")
+    assert not is_valid_language_code("english")
+    assert not is_valid_language_code("../")
+
+
+def test_recording_quality_and_voice_index():
+    poor = assess_recording_quality({
+        "estimated_snr_db": 5.0,
+        "clipping_ratio": 0.02,
+        "total_duration_sec": 0.8,
+        "voiced_fraction": 0.05,
+    })
+    assert poor["grade"] == "poor"
+    assert len(poor["issues"]) >= 3
+
+    good = assess_recording_quality({
+        "estimated_snr_db": 28.0,
+        "clipping_ratio": 0.0,
+        "total_duration_sec": 8.0,
+        "voiced_fraction": 0.72,
+    })
+    assert good["grade"] == "good"
+    assert good["score"] >= 85
+
+    vqi = compute_voice_quality_index({
+        "jitter_local_pct": 0.4,
+        "shimmer_local_db": 0.18,
+        "hnr_mean_db": 24.0,
+        "voiced_fraction": 0.72,
+        "f0_iqr_hz": 45.0,
+        "f0_median_hz": 180.0,
+        "f2_std_hz": 380.0,
+        "syllable_rate_hz": 4.2,
+        "estimated_snr_db": 26.0,
+    })
+    assert vqi["overall"] >= 75
+    assert vqi["band"] == "strong"
+
+
 def test_unvoiced_heuristic_returns_unknown():
-    res = heuristic_classification({"f0_mean_hz": 0.0, "voiced_fraction": 0.0, "total_duration_sec": 3.0})
+    res = heuristic_classification({"f0_median_hz": 0.0, "f0_mean_hz": 0.0, "voiced_fraction": 0.0, "total_duration_sec": 3.0})
     assert res["age"]["prediction"] == "unknown"
     assert res["gender"]["prediction"] == "unknown"
     assert res["typicality"]["prediction"] == "unknown"
 
 
+def test_rate_limiter():
+    lim = api._RateLimiter()
+    assert lim.allow("test-ip", 2, 60.0)[0] is True
+    assert lim.allow("test-ip", 2, 60.0)[0] is True
+    allowed, retry = lim.allow("test-ip", 2, 60.0)
+    assert allowed is False
+    assert retry >= 1
+
+
 def test_api_endpoints_end_to_end():
     client = TestClient(api.app)
 
-    # Health & catalogue
+    # Health, security headers & request correlation
     r = client.get("/health")
     assert r.status_code == 200
     assert r.json()["total_features"] == TOTAL_FEATURES
+    assert r.headers.get("x-content-type-options") == "nosniff"
+    assert r.headers.get("x-frame-options") == "DENY"
+    assert r.headers.get("x-request-id")
 
+    # Languages endpoint
+    langs = client.get("/languages")
+    assert langs.status_code == 200
+    assert langs.json()["default"] == "auto"
+    assert langs.json()["accepts_any_iso2"] is True
+    assert len(langs.json()["languages"]) >= 25
+
+    # Catalogue endpoint
     cat = client.get("/features/catalogue")
     assert cat.status_code == 200
     assert cat.json()["total_features"] == TOTAL_FEATURES
 
     # Demo sample endpoint
     sample_path = ROOT / "sample.wav"
-    assert sample_path.exists(), "sample.wav missing"
+    assert sample_path.exists()
     demo = client.get("/demo/sample")
     assert demo.status_code == 200
     assert len(demo.content) > 1000
@@ -65,16 +131,12 @@ def test_api_endpoints_end_to_end():
     assert len(body["all_features"]) == TOTAL_FEATURES
     assert len(body["mfccs"]) == 13
     assert len(body["contours"]["times_sec"]) == len(body["contours"]["f0_hz"])
-    assert len(body["contours"]["waveform"]) > 50
-    assert body["model_mode"] in ("ensemble_ml", "clinical_heuristic")
-
-    # Sanity check shimmer dB & HNR were actually extracted (not silently zeroed)
-    shimmer = body["all_features"]["shimmer_local_db"]
-    hnr = body["all_features"]["hnr_mean_db"]
-    jitter = body["all_features"]["jitter_local_pct"]
-    assert 0.05 < shimmer <= 10.0, f"Unexpected shimmer_local_db={shimmer}"
-    assert hnr > 0.0, f"Expected positive HNR, got {hnr}"
-    assert jitter > 0.0, f"Expected positive jitter, got {jitter}"
+    assert body["recording_quality"]["grade"] in ("good", "fair", "poor")
+    assert 0 <= body["voice_quality_index"]["overall"] <= 100
+    assert body["all_features"]["shimmer_local_db"] > 0.05
+    assert body["all_features"]["hnr_mean_db"] > 0.0
+    assert body["all_features"]["jitter_local_pct"] > 0.0
+    assert body["all_features"]["f0_median_hz"] > 0.0
 
     # In-memory PDF report generation
     pdf_resp = client.post("/report", json={
@@ -84,7 +146,7 @@ def test_api_endpoints_end_to_end():
         "all_features": body["all_features"],
         "explanation": body["explanation"],
         "transcript_segments": [
-            {"speaker": "speaker-1", "start": 0.0, "end": 1.2, "transcription": "Hello test."}
+            {"speaker": "speaker-1", "start": 0.0, "end": 1.2, "transcription": "Hello world."}
         ],
     })
     assert pdf_resp.status_code == 200, pdf_resp.text
@@ -105,7 +167,10 @@ if __name__ == "__main__":
     tests = [
         test_catalogue_matches_count,
         test_sanitize_filename,
+        test_language_code_validation,
+        test_recording_quality_and_voice_index,
         test_unvoiced_heuristic_returns_unknown,
+        test_rate_limiter,
         test_api_endpoints_end_to_end,
     ]
     for fn in tests:

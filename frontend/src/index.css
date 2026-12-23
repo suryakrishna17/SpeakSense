@@ -1086,6 +1086,38 @@ audio {
   color: var(--ink);
 }
 
+.subscore-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 12px 16px;
+}
+
+@media print {
+  body,
+  html,
+  #root {
+    background: #ffffff !important;
+  }
+  .shell {
+    max-width: 100%;
+    padding: 0;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .workspace-grid {
+    display: block !important;
+  }
+  .print-full {
+    width: 100% !important;
+  }
+  .panel {
+    box-shadow: none !important;
+    break-inside: avoid;
+    border-color: #d6cfc2 !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

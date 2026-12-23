@@ -1,19 +1,19 @@
-"""Acoustic feature extraction and contour telemetry for SpeakSense.
+"""Acoustic feature extraction, contour telemetry, and recording quality gate.
 
-Extracts a clean, JSON-safe feature vector covering:
+Language-agnostic vocal tract physics (86 acoustic parameters):
   - MFCCs (39): 13 means + 13 stds + 13 delta means
-  - Pitch / F0 (5): mean, std, min, max, range
+  - Pitch / F0 (7): mean, median, iqr, std, min, max, range (Praat C++ autocorrelation)
   - Jitter (3): local %, RAP %, PPQ5 %
-  - Shimmer (3): local dB, APQ3 %, APQ5 %
+  - Shimmer (3): local dB (true Praat local_dB), APQ3 %, APQ5 %
   - Voice Clarity (1): HNR dB
   - Spectral (13): centroid mean/std, bandwidth, rolloff, ZCR mean/std, 7 contrast bands
-  - Formants (3): F1, F2, F3 mean Hz
-  - Energy / RMS (3): mean, std, max
-  - Temporal (5): pause_count, voiced_duration_sec, total_duration_sec, voiced_fraction, speech_rate_approx
+  - Formants (5): F1/F2/F3 means + F1/F2 std (vowel space spread)
+  - Energy & Signal Quality (6): RMS mean/std/max, energy entropy, estimated SNR dB, clipping ratio
+  - Temporal & Prosodic (9): pause_count, avg/max pause duration, voiced_duration_sec,
+    total_duration_sec, voiced_fraction, speech_rate_approx, syllable_rate_hz, articulation_rate_hz
 
-Also extracts downsampled time-series contours (pitch track, energy envelope,
-waveform peaks) so the frontend can render interactive clinical plots directly
-without shipping raw multi-megabyte audio frames.
+Also produces compact downsampled contours for interactive browser plots and
+a clinical recording quality gate (SNR, clipping, duration, voicing).
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ import librosa
 import numpy as np
 import parselmouth
 from parselmouth.praat import call
+from scipy.signal import find_peaks
 
 warnings.filterwarnings("ignore")
 
@@ -37,15 +38,23 @@ FEATURE_CATALOGUE: dict[str, dict] = {
             *[f"mfcc_delta_{i}_mean" for i in range(1, 14)],
         ],
         "unit": "cepstral coeff.",
-        "relevance": "Primary timbral signature for speaker identity, age group, and vocal tract shape.",
+        "relevance": "Language-independent timbral signature for speaker identity, age group, and vocal tract shape.",
         "count": 39,
     },
     "Pitch (F0)": {
-        "description": "Fundamental frequency statistics of vocal fold vibration estimated via Praat autocorrelation.",
-        "features": ["f0_mean_hz", "f0_std_hz", "f0_min_hz", "f0_max_hz", "f0_range_hz"],
+        "description": "Fundamental frequency statistics via Praat C++ Boersma autocorrelation, including octave-jump-resistant median and IQR.",
+        "features": [
+            "f0_mean_hz",
+            "f0_median_hz",
+            "f0_iqr_hz",
+            "f0_std_hz",
+            "f0_min_hz",
+            "f0_max_hz",
+            "f0_range_hz",
+        ],
         "unit": "Hz",
-        "relevance": "Typical ranges: Adult male ~85–180 Hz, adult female ~165–255 Hz, child ~250–400 Hz.",
-        "count": 5,
+        "relevance": "Adult male ~85–180 Hz, adult female ~165–255 Hz, child ~250–400 Hz. Median/IQR resist glottal fry outliers.",
+        "count": 7,
     },
     "Jitter": {
         "description": "Cycle-to-cycle frequency perturbation measuring pitch period instability.",
@@ -58,7 +67,7 @@ FEATURE_CATALOGUE: dict[str, dict] = {
         "description": "Cycle-to-cycle amplitude perturbation measuring loudness roughness and breathiness.",
         "features": ["shimmer_local_db", "shimmer_apq3_pct", "shimmer_apq5_pct"],
         "unit": "dB / %",
-        "relevance": "Elevated shimmer reflects unstable glottal closure. Local dB screening cutoff: >0.35 dB.",
+        "relevance": "Measured in true decibels (Praat local_dB). Screening cutoff: >0.35 dB.",
         "count": 3,
     },
     "Harmonics-to-Noise Ratio": {
@@ -84,31 +93,42 @@ FEATURE_CATALOGUE: dict[str, dict] = {
         "count": 13,
     },
     "Formants": {
-        "description": "First three vocal-tract resonance frequencies estimated via Praat Burg LPC.",
-        "features": ["f1_mean_hz", "f2_mean_hz", "f3_mean_hz"],
+        "description": "First three vocal-tract resonance frequencies (Burg LPC) plus F1/F2 articulatory dispersion.",
+        "features": ["f1_mean_hz", "f2_mean_hz", "f3_mean_hz", "f1_std_hz", "f2_std_hz"],
         "unit": "Hz",
-        "relevance": "Shorter vocal tracts (children, higher vowel openness) produce systematically higher formants.",
-        "count": 3,
+        "relevance": "Higher means indicate shorter vocal tracts; low F1/F2 dispersion can reflect reduced articulatory range.",
+        "count": 5,
     },
-    "Energy / RMS": {
-        "description": "Root-mean-square loudness statistics across short analysis frames.",
-        "features": ["rms_mean", "rms_std", "rms_max"],
-        "unit": "norm. amp.",
-        "relevance": "Reflects vocal projection, dynamic range, and prosodic stress control.",
-        "count": 3,
+    "Energy & Signal Quality": {
+        "description": "RMS loudness distribution, short-time energy entropy, estimated SNR, and clipping check.",
+        "features": [
+            "rms_mean",
+            "rms_std",
+            "rms_max",
+            "energy_entropy",
+            "estimated_snr_db",
+            "clipping_ratio",
+        ],
+        "unit": "amp. / dB",
+        "relevance": "Guards perturbation reliability by catching noisy, quiet, or clipped microphone captures.",
+        "count": 6,
     },
     "Temporal & Prosodic": {
-        "description": "Timing, voicing ratio, and pause dynamics across the full utterance.",
+        "description": "Universal timing, pause structure, voicing ratio, and acoustic syllable-rate proxies (no language tokenizer required).",
         "features": [
             "pause_count",
+            "avg_pause_duration_sec",
+            "max_pause_duration_sec",
             "voiced_duration_sec",
             "total_duration_sec",
             "voiced_fraction",
             "speech_rate_approx",
+            "syllable_rate_hz",
+            "articulation_rate_hz",
         ],
-        "unit": "sec / count",
-        "relevance": "Atypical speech often shows reduced voiced fraction, frequent pauses, and irregular pacing.",
-        "count": 5,
+        "unit": "sec / Hz",
+        "relevance": "Works across all spoken languages. Atypical speech may exhibit slower syllable rate and prolonged pauses.",
+        "count": 9,
     },
 }
 
@@ -119,7 +139,6 @@ TOTAL_FEATURES: int = len(ALL_FEATURE_NAMES)
 
 
 def _clean_float(val: object, ndigits: int = 6) -> float:
-    """Convert numeric values safely to finite rounded floats for JSON."""
     try:
         num = float(val)
     except (TypeError, ValueError):
@@ -131,12 +150,8 @@ def _clean_float(val: object, ndigits: int = 6) -> float:
 
 def extract_mfcc_features(y: np.ndarray, sr: int) -> dict[str, float]:
     mfcc = librosa.feature.mfcc(y=y, sr=sr, n_mfcc=13)
-    # Guard very short clips where delta width exceeds frame count
     width = min(9, mfcc.shape[1] if mfcc.shape[1] % 2 == 1 else mfcc.shape[1] - 1)
-    if width >= 3:
-        mfcc_delta = librosa.feature.delta(mfcc, width=width)
-    else:
-        mfcc_delta = np.zeros_like(mfcc)
+    mfcc_delta = librosa.feature.delta(mfcc, width=width) if width >= 3 else np.zeros_like(mfcc)
 
     features: dict[str, float] = {}
     for i in range(13):
@@ -149,18 +164,11 @@ def extract_mfcc_features(y: np.ndarray, sr: int) -> dict[str, float]:
 def extract_pitch_and_praat_features(
     audio_path: str,
 ) -> tuple[dict[str, float], dict[str, float], np.ndarray, np.ndarray]:
-    """Extract Pitch (F0), Jitter, Shimmer (in dB), HNR, and Formants in one Praat pass.
-
-    Uses Praat's compiled C++ autocorrelation pitch tracker (the clinical SLP
-    reference standard), which is orders of magnitude faster and leaner than
-    librosa.pyin on fractional-vCPU cloud hosts (e.g., Render Free).
-
-    Note: In Praat, "Get shimmer (local)" returns a dimensionless ratio (0–1),
-    whereas "Get shimmer (local_dB)" returns decibels matching the 0.35 dB
-    clinical cutoff.
-    """
+    """Extract Pitch (F0), Jitter, Shimmer (local_dB), HNR, and Formants in one Praat pass."""
     pitch_defaults = {
         "f0_mean_hz": 0.0,
+        "f0_median_hz": 0.0,
+        "f0_iqr_hz": 0.0,
         "f0_std_hz": 0.0,
         "f0_min_hz": 0.0,
         "f0_max_hz": 0.0,
@@ -177,6 +185,8 @@ def extract_pitch_and_praat_features(
         "f1_mean_hz": 0.0,
         "f2_mean_hz": 0.0,
         "f3_mean_hz": 0.0,
+        "f1_std_hz": 0.0,
+        "f2_std_hz": 0.0,
     }
     empty_track = np.array([], dtype=np.float32)
     empty_flags = np.array([], dtype=bool)
@@ -191,7 +201,7 @@ def extract_pitch_and_praat_features(
     f0_arr = empty_track
     voiced_flags = empty_flags
 
-    # Pitch (F0) contour via Praat Boersma autocorrelation
+    # Pitch (F0) via Praat C++ Boersma autocorrelation
     try:
         pitch = sound.to_pitch(time_step=0.01, pitch_floor=50.0, pitch_ceiling=500.0)
         raw_f0 = np.asarray(pitch.selected_array["frequency"], dtype=np.float64)
@@ -199,8 +209,11 @@ def extract_pitch_and_praat_features(
         f0_arr = np.where(voiced_flags, raw_f0, np.nan)
         valid = raw_f0[voiced_flags]
         if valid.size > 0:
+            q25, q50, q75 = np.percentile(valid, [25, 50, 75])
             pitch_stats = {
                 "f0_mean_hz": _clean_float(np.mean(valid), 3),
+                "f0_median_hz": _clean_float(q50, 3),
+                "f0_iqr_hz": _clean_float(q75 - q25, 3),
                 "f0_std_hz": _clean_float(np.std(valid), 3),
                 "f0_min_hz": _clean_float(np.min(valid), 3),
                 "f0_max_hz": _clean_float(np.max(valid), 3),
@@ -211,7 +224,7 @@ def extract_pitch_and_praat_features(
 
     feats = dict(praat_defaults)
 
-    # Voice quality: jitter, shimmer (dB + APQ %), HNR
+    # Voice quality: jitter, true shimmer dB, APQ%, HNR
     try:
         point_process = call(sound, "To PointProcess (periodic, cc)", 75, 500)
         jitter_local = call(point_process, "Get jitter (local)", 0, 0, 0.0001, 0.02, 1.3)
@@ -243,7 +256,7 @@ def extract_pitch_and_praat_features(
     except Exception as exc:
         print(f"  Voice quality extraction failed: {exc}")
 
-    # Formants F1–F3 via Burg LPC
+    # Formants F1–F3 via Burg LPC + F1/F2 articulatory dispersion
     try:
         formants = call(sound, "To Formant (burg)", 0, 5, 5500, 0.025, 50)
         duration = float(call(sound, "Get total duration"))
@@ -263,9 +276,14 @@ def extract_pitch_and_praat_features(
                 f3_vals.append(f3)
             t += step
 
-        feats["f1_mean_hz"] = _clean_float(np.mean(f1_vals), 2) if f1_vals else 0.0
-        feats["f2_mean_hz"] = _clean_float(np.mean(f2_vals), 2) if f2_vals else 0.0
-        feats["f3_mean_hz"] = _clean_float(np.mean(f3_vals), 2) if f3_vals else 0.0
+        if f1_vals:
+            feats["f1_mean_hz"] = _clean_float(np.mean(f1_vals), 2)
+            feats["f1_std_hz"] = _clean_float(np.std(f1_vals), 2)
+        if f2_vals:
+            feats["f2_mean_hz"] = _clean_float(np.mean(f2_vals), 2)
+            feats["f2_std_hz"] = _clean_float(np.std(f2_vals), 2)
+        if f3_vals:
+            feats["f3_mean_hz"] = _clean_float(np.mean(f3_vals), 2)
     except Exception as exc:
         print(f"  Formant extraction failed: {exc}")
 
@@ -292,33 +310,137 @@ def extract_spectral_features(y: np.ndarray, sr: int) -> dict[str, float]:
     return feats
 
 
+def _pause_run_durations(voiced: np.ndarray, hop_duration: float) -> list[float]:
+    """Return durations (seconds) of contiguous unvoiced pause segments."""
+    if voiced.size == 0:
+        return []
+    padded = np.concatenate(([True], voiced, [True]))
+    diffs = np.diff(padded.astype(int))
+    starts = np.where(diffs == -1)[0]
+    ends = np.where(diffs == 1)[0]
+    # Keep pauses >= 80 ms so brief stop closures don't skew stats
+    return [float((e - s) * hop_duration) for s, e in zip(starts, ends) if (e - s) * hop_duration >= 0.08]
+
+
 def extract_energy_and_temporal(
     y: np.ndarray, sr: int
 ) -> tuple[dict[str, float], dict[str, float], np.ndarray]:
-    rms = librosa.feature.rms(y=y, frame_length=2048, hop_length=512)[0]
+    hop_length = 512
+    rms = librosa.feature.rms(y=y, frame_length=2048, hop_length=hop_length)[0]
+    hop_duration = hop_length / sr
+    total_duration = float(len(y) / sr) if sr > 0 else 0.0
+
+    # Normalized energy entropy across frames (captures dynamic variability)
+    rms_sq = np.square(rms.astype(np.float64))
+    total_e = float(np.sum(rms_sq))
+    if total_e > 0 and rms_sq.size > 1:
+        probs = rms_sq / total_e
+        probs = probs[probs > 1e-12]
+        entropy = float(-np.sum(probs * np.log2(probs)) / np.log2(rms_sq.size))
+    else:
+        entropy = 0.0
+
+    # Estimated SNR from active-speech (90th pct) vs noise-floor (10th pct) RMS
+    if rms.size >= 4:
+        p10, p90 = np.percentile(rms, [10, 90])
+        snr_db = float(20.0 * np.log10(max(float(p90), 1e-6) / max(float(p10), 1e-6)))
+        snr_db = max(0.0, min(80.0, snr_db))
+    else:
+        snr_db = 0.0
+
+    # Clipping ratio on normalized waveform (samples near normalized peak rail)
+    peak = float(np.max(np.abs(y))) if y.size > 0 else 0.0
+    if peak >= 0.94:
+        clipping_ratio = float(np.mean(np.abs(y) >= peak * 0.995))
+    else:
+        clipping_ratio = 0.0
+
     energy = {
         "rms_mean": _clean_float(np.mean(rms), 6),
         "rms_std": _clean_float(np.std(rms), 6),
         "rms_max": _clean_float(np.max(rms), 6),
+        "energy_entropy": _clean_float(entropy, 4),
+        "estimated_snr_db": _clean_float(snr_db, 2),
+        "clipping_ratio": _clean_float(clipping_ratio, 6),
     }
 
     threshold = float(np.mean(rms)) * 0.3
     voiced = rms > threshold
-    transitions = np.diff(voiced.astype(int))
-    pause_count = int(np.sum(transitions == -1))
-
-    hop_duration = 512 / sr
+    pause_durs = _pause_run_durations(voiced, hop_duration)
+    pause_count = len(pause_durs)
     voiced_duration = float(np.sum(voiced) * hop_duration)
-    total_duration = float(len(y) / sr)
+
+    # Language-agnostic syllable rate estimate via smoothed RMS envelope peaks
+    min_dist_frames = max(1, int(0.11 / hop_duration))  # max ~9 syllables/sec
+    prom = max(float(np.std(rms)) * 0.35, 1e-4)
+    peaks, _ = find_peaks(rms, distance=min_dist_frames, prominence=prom, height=threshold)
+    syllable_rate = float(len(peaks) / total_duration) if total_duration > 0 else 0.0
+    articulation_rate = float(len(peaks) / voiced_duration) if voiced_duration > 0.25 else 0.0
 
     temporal = {
         "pause_count": pause_count,
+        "avg_pause_duration_sec": _clean_float(np.mean(pause_durs), 3) if pause_durs else 0.0,
+        "max_pause_duration_sec": _clean_float(np.max(pause_durs), 3) if pause_durs else 0.0,
         "voiced_duration_sec": _clean_float(voiced_duration, 3),
         "total_duration_sec": _clean_float(total_duration, 3),
         "voiced_fraction": _clean_float(voiced_duration / total_duration, 4) if total_duration > 0 else 0.0,
         "speech_rate_approx": _clean_float(pause_count / total_duration, 4) if total_duration > 0 else 0.0,
+        "syllable_rate_hz": _clean_float(syllable_rate, 3),
+        "articulation_rate_hz": _clean_float(articulation_rate, 3),
     }
     return energy, temporal, rms
+
+
+def assess_recording_quality(features: dict) -> dict:
+    """Assess signal suitability before interpreting sensitive perturbation metrics."""
+    snr = float(features.get("estimated_snr_db", 0.0) or 0.0)
+    clip = float(features.get("clipping_ratio", 0.0) or 0.0)
+    duration = float(features.get("total_duration_sec", 0.0) or 0.0)
+    voiced = float(features.get("voiced_fraction", 0.0) or 0.0)
+
+    score = 100
+    issues: list[str] = []
+
+    if duration < 1.5:
+        score -= 35
+        issues.append(f"Very short clip ({duration:.1f}s). Aim for 3–15s of steady speech.")
+    elif duration < 2.5:
+        score -= 15
+        issues.append(f"Short clip ({duration:.1f}s). Longer utterances stabilize jitter/shimmer.")
+
+    if voiced < 0.15:
+        score -= 45
+        issues.append("Very little voiced speech detected; check microphone level or background silence.")
+    elif voiced < 0.35:
+        score -= 15
+        issues.append("High share of silence or unvoiced frames relative to speech.")
+
+    if snr < 10.0:
+        score -= 30
+        issues.append(f"Low signal-to-noise ratio ({snr:.1f} dB). Background noise can inflate jitter/shimmer.")
+    elif snr < 16.0:
+        score -= 12
+        issues.append(f"Moderate background noise ({snr:.1f} dB SNR).")
+
+    if clip > 0.01:
+        score -= 25
+        issues.append(f"Possible audio clipping detected ({clip * 100:.2f}% peak samples). Lower mic gain.")
+    elif clip > 0.002:
+        score -= 10
+        issues.append("Minor peak saturation detected; avoid speaking directly into the mic.")
+
+    score = max(0, min(100, int(score)))
+    grade = "good" if score >= 75 else ("fair" if score >= 45 else "poor")
+
+    return {
+        "grade": grade,
+        "score": score,
+        "snr_db": round(snr, 1),
+        "clipping_pct": round(clip * 100, 3),
+        "duration_sec": round(duration, 2),
+        "voiced_pct": round(voiced * 100, 1),
+        "issues": issues,
+    }
 
 
 def build_contours(
@@ -330,11 +452,9 @@ def build_contours(
     n_points: int = 120,
     n_wave: int = 160,
 ) -> dict:
-    """Create compact downsampled time-series arrays for interactive browser plots."""
     duration = float(len(y) / sr) if sr > 0 else 0.0
     times_out = np.linspace(0.0, duration, n_points)
 
-    # Pitch contour (None for unvoiced frames so chart breaks cleanly)
     n_frames = len(f0)
     f0_sampled: list[float | None] = []
     if n_frames > 0:
@@ -342,33 +462,32 @@ def build_contours(
         for i in range(n_points):
             lo = int(i * n_frames / n_points)
             hi = max(lo + 1, int((i + 1) * n_frames / n_points))
-            window = f0_clean[lo:hi]
-            valid = window[~np.isnan(window)]
+            valid = f0_clean[lo:hi][~np.isnan(f0_clean[lo:hi])]
             f0_sampled.append(_clean_float(np.median(valid), 1) if len(valid) > 0 else None)
     else:
         f0_sampled = [None] * n_points
 
-    # Energy envelope in dBFS relative to peak frame
     peak_rms = float(np.max(rms)) if len(rms) else 0.0
     eps = 1e-6
-    rms_db = 20.0 * np.log10(np.maximum(rms, eps) / max(peak_rms, eps))
-    rms_db = np.clip(rms_db, -60.0, 0.0)
+    rms_db = np.clip(20.0 * np.log10(np.maximum(rms, eps) / max(peak_rms, eps)), -60.0, 0.0)
     n_rms = len(rms_db)
     energy_sampled = [
-        _clean_float(np.mean(rms_db[int(i * n_rms / n_points) : max(int(i * n_rms / n_points) + 1, int((i + 1) * n_rms / n_points))]), 1)
+        _clean_float(
+            np.mean(rms_db[int(i * n_rms / n_points) : max(int(i * n_rms / n_points) + 1, int((i + 1) * n_rms / n_points))]),
+            1,
+        )
         for i in range(n_points)
     ]
 
-    # Waveform peak envelope [0..1]
     n_samples = len(y)
-    waveform: list[float] = []
-    if n_samples > 0:
-        for i in range(n_wave):
-            lo = int(i * n_samples / n_wave)
-            hi = max(lo + 1, int((i + 1) * n_samples / n_wave))
-            waveform.append(_clean_float(np.max(np.abs(y[lo:hi])), 3))
-    else:
-        waveform = [0.0] * n_wave
+    waveform = (
+        [
+            _clean_float(np.max(np.abs(y[int(i * n_samples / n_wave) : max(int(i * n_samples / n_wave) + 1, int((i + 1) * n_samples / n_wave))])), 3)
+            for i in range(n_wave)
+        ]
+        if n_samples > 0
+        else [0.0] * n_wave
+    )
 
     return {
         "duration_sec": _clean_float(duration, 3),
@@ -386,7 +505,6 @@ def extract_all_features(
     sr: int = 16000,
     include_contours: bool = False,
 ) -> dict:
-    """Extract the full 75-feature acoustic vector (and optional plot contours)."""
     if y is None:
         y, sr = librosa.load(audio_path, sr=16000, mono=True)
 
@@ -404,6 +522,7 @@ def extract_all_features(
         return {
             "features": features,
             "contours": build_contours(y, sr, f0, voiced_flag, rms),
+            "recording_quality": assess_recording_quality(features),
         }
     return features
 

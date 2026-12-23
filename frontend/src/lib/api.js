@@ -10,7 +10,7 @@ async function parseError(res, fallback) {
   }
 }
 
-export async function fetchHealth(timeoutMs = 12000) {
+export async function fetchHealth(timeoutMs = 15000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -43,7 +43,7 @@ export async function analyzeAudioFile(file) {
   return res.json();
 }
 
-export async function transcribeAudioFile(file, language = "kn") {
+export async function transcribeAudioFile(file, language = "auto") {
   const form = new FormData();
   form.append("file", file);
   const res = await fetch(
@@ -51,6 +51,14 @@ export async function transcribeAudioFile(file, language = "kn") {
     { method: "POST", body: form }
   );
   if (!res.ok) throw new Error(await parseError(res, "Speech transcription failed."));
+  return res.json();
+}
+
+export async function translateAudioFile(file) {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(`${API_BASE}/translate`, { method: "POST", body: form });
+  if (!res.ok) throw new Error(await parseError(res, "Audio translation failed."));
   return res.json();
 }
 
@@ -82,6 +90,18 @@ export async function downloadPdfReport({ result, transcriptSegments = [], filen
   const safeBase = (payload.filename || "analysis").replace(/\.[^/.]+$/, "");
   a.href = url;
   a.download = `SpeakSense_${safeBase}_report.pdf`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function downloadJsonFile(data, filename) {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   a.remove();

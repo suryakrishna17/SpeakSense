@@ -193,7 +193,8 @@ def predict_single(features: dict, task_name: str, model_path: str | Path | None
 
 def heuristic_classification(features: dict) -> dict:
     """Transparent clinical threshold fallback when trained models are absent."""
-    f0 = float(features.get("f0_mean_hz", 0.0) or 0.0)
+    # Prefer octave-jump-resistant median F0 when available
+    f0 = float(features.get("f0_median_hz") or features.get("f0_mean_hz") or 0.0)
     f1 = float(features.get("f1_mean_hz", 0.0) or 0.0)
     f2 = float(features.get("f2_mean_hz", 0.0) or 0.0)
     jitter = float(features.get("jitter_local_pct", 0.0) or 0.0)

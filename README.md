@@ -1,8 +1,8 @@
 # SpeakSense
 
-**Clinical Speech Diagnostic & Acoustic Telemetry Engine**
+**Language-Agnostic Clinical Speech Diagnostic & Acoustic Telemetry Engine**
 
-SpeakSense is an AI-assisted speech screening web application combining **75 acoustic features** (Praat/Parselmouth & Librosa), interactive **F0 pitch and energy contours**, **multilingual Whisper transcription** (Kannada, English, Hindi, Tamil, Telugu via Groq Whisper API or local `faster-whisper`), **clinical reference range checks**, **in-memory PDF diagnostic reports**, and side-by-side **session comparison**.
+SpeakSense is an AI-assisted speech screening platform combining **86 language-agnostic acoustic features** (Praat C++ autocorrelation & Librosa), automatic **recording quality gating** (SNR, clipping, duration, voicing), a **Composite Voice Screening Index**, interactive **$F_0$ pitch and energy contours**, **99+ language transcription & English translation** (via Groq Whisper API or local `faster-whisper`), **Unicode-safe printable PDF & streaming ReportLab PDFs**, **SRT/VTT/TXT/JSON/CSV exports**, and side-by-side **session comparison**.
 
 > **Screening notice:** SpeakSense is an assistive acoustic screening tool, not a medical diagnosis device. Findings should be reviewed by a qualified speech-language pathologist.
 
@@ -12,7 +12,10 @@ SpeakSense is an AI-assisted speech screening web application combining **75 aco
 
 - **Warm Editorial Clinical UI** (`React 19` + `Vite 8` + `Recharts`): calm, high-contrast medical-grade interface with `Newsreader` display typography, `DM Sans` UI copy, and `JetBrains Mono` tabular telemetry.
 - **Live Acoustic Telemetry**: Interactive waveform envelope, fundamental frequency ($F_0$) pitch contour with normative band shading, relative energy curve (dBFS), 6-axis balance radar, and 13-band MFCC timbre chart.
-- **Full 75-Parameter Extraction**: MFCCs (39), Pitch/F0 (5), Jitter (3), Shimmer in true **dB** + APQ% (3), HNR (1), Spectral (13), Formants F1–F3 (3), Energy/RMS (3), and Temporal/Prosodic (5).
+- **86-Parameter Extraction**: MFCCs (39), Pitch/F0 incl. median & IQR (7), Jitter (3), Shimmer in true **dB** + APQ% (3), HNR (1), Spectral (13), Formants F1–F3 + F1/F2 dispersion (5), Energy & Signal Quality (6), and universal Temporal/Prosodic incl. syllable & articulation rate (9).
+- **Signal Quality Gate & Composite Index**: Automatic SNR/clipping/duration grading warns before interpreting sensitive perturbation metrics; transparent 0–100 composite index breaks down Stability, Clarity, Fluency, Resonance, and Projection.
+- **Universal Languages (99+ Whisper languages)**: Auto-detect default, 34 curated global & South Asian languages, arbitrary ISO 639-1 codes, **Translate to English** (`/translate`), automatic RTL (`dir="auto"`) rendering, and **TXT / SRT / VTT** exports.
+- **Production Security & Reliability**: Sliding-window per-IP rate limiting, security headers (`nosniff`, `DENY`, `Referrer-Policy`, `Permissions-Policy`), `X-Request-ID` tracing, `Dockerfile`, GitHub Actions CI, React `ErrorBoundary`, and Unicode-native Print-to-PDF.
 - **One-Click Demo & Live Recording**: Test instantly with the bundled sample audio or record directly from the microphone (properly normalized via FFmpeg regardless of WebM/Opus/M4A/WAV codec).
 - **Dual-Engine Transcription**: Zero-RAM **Groq Whisper API** (`whisper-large-v3-turbo`) for cloud deploys on Render Free, with automatic fallback to local `faster-whisper` and optional `pyannote.audio` diarization.
 - **In-Memory PDF Reports**: Clean ReportLab PDFs streamed directly from memory (zero disk writes or temp leaks on stateless hosts).

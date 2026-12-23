@@ -1,0 +1,9 @@
+.git
+frontend/
+tests/
+outputs/
+datasets/
+*.md
+.env*
+__pycache__/
+*.pyc

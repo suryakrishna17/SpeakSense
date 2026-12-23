@@ -1,11 +1,15 @@
-"""SpeakSense v2 FastAPI backend.
+"""SpeakSense v3 FastAPI backend.
 
-Optimized for lean cloud hosting (Render Free 512 MB RAM) with optional
-Groq Whisper API transcription and local ML/diarization fallbacks.
+Industry-grade, language-agnostic clinical speech screening API:
+  - 86 acoustic parameters + recording quality gate + composite voice index
+  - Universal multilingual transcription & English translation (99+ Whisper languages)
+  - Per-IP sliding-window rate limiting, security headers, X-Request-ID correlation
+  - Lean footprint tuned for Render Free (512 MB RAM) and Docker deployments
 """
 
 from __future__ import annotations
 
+import collections
 import importlib.util
 import io
 import logging
@@ -14,6 +18,7 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -31,7 +36,7 @@ if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 from classification import classify_speaker
-from explainability import explain_all
+from explainability import compute_voice_quality_index, explain_all
 from feature_extraction import (
     ALL_FEATURE_NAMES,
     FEATURE_CATALOGUE,
@@ -39,9 +44,15 @@ from feature_extraction import (
     extract_all_features,
 )
 from preprocess import normalize_to_temp_wav
-from transcription import SUPPORTED_LANGUAGES, transcribe_via_groq
+from transcription import (
+    SUPPORTED_LANGUAGES,
+    is_valid_language_code,
+    transcribe_via_groq,
+    translate_via_groq,
+)
 
 # ── Configuration ────────────────────────────────────────────
+API_VERSION = "3.0.0"
 MAX_UPLOAD_MB = int(os.environ.get("SPEAKSENSE_MAX_UPLOAD_MB", "25"))
 MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "").strip()
@@ -49,12 +60,14 @@ GROQ_MODEL = os.environ.get("SPEAKSENSE_GROQ_MODEL", "whisper-large-v3-turbo").s
 WHISPER_MODEL = os.environ.get("SPEAKSENSE_WHISPER_MODEL", "medium").strip()
 HF_TOKEN = os.environ.get("HUGGINGFACE_TOKEN", "").strip()
 ENABLE_TRAINING = os.environ.get("SPEAKSENSE_ENABLE_TRAINING", "false").lower() == "true"
+RATE_LIMIT_POST_PER_MIN = int(os.environ.get("SPEAKSENSE_RATE_LIMIT_PER_MIN", "30"))
+RATE_LIMIT_GET_PER_MIN = int(os.environ.get("SPEAKSENSE_RATE_LIMIT_GET_PER_MIN", "180"))
 CORS_ORIGINS = [
     o.strip() for o in os.environ.get("SPEAKSENSE_CORS_ORIGINS", "*").split(",") if o.strip()
 ]
 LOG_LEVEL = os.environ.get("SPEAKSENSE_LOG_LEVEL", "INFO").upper()
 
-ALLOWED_EXT = {".wav", ".mp3", ".m4a", ".flac", ".ogg", ".webm", ".aac", ".mp4"}
+ALLOWED_EXT = {".wav", ".mp3", ".m4a", ".flac", ".ogg", ".webm", ".aac", ".mp4", ".opus"}
 DEMO_SAMPLE_PATH = ROOT_DIR / "sample.wav"
 
 logging.basicConfig(
@@ -62,6 +75,43 @@ logging.basicConfig(
     format="%(asctime)s  %(levelname)-7s  %(name)s  %(message)s",
 )
 log = logging.getLogger("speaksense")
+
+
+# ── In-memory sliding-window rate limiter ────────────────────
+class _RateLimiter:
+    def __init__(self) -> None:
+        self._hits: dict[str, collections.deque[float]] = collections.defaultdict(collections.deque)
+        self._lock = threading.Lock()
+
+    def allow(self, key: str, limit: int, window_sec: float = 60.0) -> tuple[bool, int]:
+        if limit <= 0:
+            return True, 0
+        now = time.monotonic()
+        cutoff = now - window_sec
+        with self._lock:
+            dq = self._hits[key]
+            while dq and dq[0] < cutoff:
+                dq.popleft()
+            if len(dq) >= limit:
+                retry_after = max(1, int(window_sec - (now - dq[0])))
+                return False, retry_after
+            dq.append(now)
+            # Opportunistic cleanup so idle IPs don't accumulate indefinitely
+            if len(self._hits) > 2000:
+                stale = [k for k, v in self._hits.items() if not v or v[-1] < cutoff]
+                for k in stale:
+                    del self._hits[k]
+            return True, 0
+
+
+_limiter = _RateLimiter()
+
+
+def _client_ip(request: Request) -> str:
+    fwd = request.headers.get("x-forwarded-for", "")
+    if fwd:
+        return fwd.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
 
 
 # ── Capability detection ─────────────────────────────────────
@@ -88,15 +138,17 @@ def capabilities() -> dict:
         "analyze": True,
         "report": HAS_REPORT,
         "transcribe": engine is not None,
+        "translate": bool(GROQ_API_KEY),
         "transcription_engine": engine,
         "transcription_languages": SUPPORTED_LANGUAGES,
+        "accepts_any_iso2": True,
         "diarize": HAS_DIARIZATION and bool(HF_TOKEN),
         "training": ENABLE_TRAINING,
         "demo_sample": DEMO_SAMPLE_PATH.exists(),
     }
 
 
-# ── Lazy local heavy models (only loaded on local/GPU hosts) ─
+# ── Lazy local heavy models ──────────────────────────────────
 _whisper_model = None
 _diar_pipeline = None
 
@@ -130,7 +182,6 @@ def _cleanup(*paths: str | None) -> None:
 
 
 def save_upload_stream(file: UploadFile) -> str:
-    """Validate and stream an upload to disk without blowing up RAM."""
     name = file.filename or "upload.wav"
     ext = Path(name).suffix.lower()
     if ext and ext not in ALLOWED_EXT:
@@ -169,16 +220,22 @@ def save_upload_stream(file: UploadFile) -> str:
 def _extract_key_features(features: dict) -> dict:
     return {
         "f0_mean_hz": round(float(features.get("f0_mean_hz", 0)), 2),
+        "f0_median_hz": round(float(features.get("f0_median_hz", 0)), 2),
+        "f0_iqr_hz": round(float(features.get("f0_iqr_hz", 0)), 2),
         "f0_std_hz": round(float(features.get("f0_std_hz", 0)), 2),
         "jitter_local_pct": round(float(features.get("jitter_local_pct", 0)), 4),
         "shimmer_local_db": round(float(features.get("shimmer_local_db", 0)), 4),
         "hnr_mean_db": round(float(features.get("hnr_mean_db", 0)), 2),
         "voiced_fraction": round(float(features.get("voiced_fraction", 0)), 4),
         "pause_count": int(features.get("pause_count", 0)),
+        "avg_pause_duration_sec": round(float(features.get("avg_pause_duration_sec", 0)), 3),
+        "syllable_rate_hz": round(float(features.get("syllable_rate_hz", 0)), 2),
+        "articulation_rate_hz": round(float(features.get("articulation_rate_hz", 0)), 2),
         "speech_rate_approx": round(float(features.get("speech_rate_approx", 0)), 4),
         "f1_mean_hz": round(float(features.get("f1_mean_hz", 0)), 2),
         "f2_mean_hz": round(float(features.get("f2_mean_hz", 0)), 2),
         "spectral_centroid_mean": round(float(features.get("spectral_centroid_mean", 0)), 2),
+        "estimated_snr_db": round(float(features.get("estimated_snr_db", 0)), 2),
         "total_duration_sec": round(float(features.get("total_duration_sec", 0)), 2),
     }
 
@@ -190,17 +247,18 @@ def _run_analysis(raw_path: str, filename: str) -> dict:
         wav_path, y, sr = normalize_to_temp_wav(raw_path)
         extracted = extract_all_features(wav_path, y=y, sr=sr, include_contours=True)
         features = extracted["features"]
+        recording_quality = extracted["recording_quality"]
         classification = classify_speaker(features)
-        explanation = explain_all(features, classification)
+        explanation = explain_all(features, classification, recording_quality=recording_quality)
+        voice_index = compute_voice_quality_index(features)
 
-        all_features = {
-            k: features.get(k, 0.0) for k in ALL_FEATURE_NAMES
-        }
+        all_features = {k: features.get(k, 0.0) for k in ALL_FEATURE_NAMES}
         mfccs = [round(float(features.get(f"mfcc_{i}_mean", 0)), 4) for i in range(1, 14)]
         mode = classification.get("mode", "clinical_heuristic")
 
         return {
             "filename": filename,
+            "version": API_VERSION,
             "classification": {
                 "age": classification["age"],
                 "gender": classification["gender"],
@@ -208,6 +266,8 @@ def _run_analysis(raw_path: str, filename: str) -> dict:
                 "mode": mode,
                 "summary": classification["summary"],
             },
+            "recording_quality": recording_quality,
+            "voice_quality_index": voice_index,
             "explanation": explanation,
             "key_features": _extract_key_features(features),
             "all_features": all_features,
@@ -236,17 +296,17 @@ class ReportPayload(BaseModel):
     explanation: dict | None = None
 
 
-# ── App & Lifecycle ──────────────────────────────────────────
+# ── App & Middleware ─────────────────────────────────────────
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    log.info("SpeakSense API v2.0 ready | capabilities=%s", capabilities())
+    log.info("SpeakSense API v%s ready | features=%d | capabilities=%s", API_VERSION, TOTAL_FEATURES, capabilities())
     yield
 
 
 app = FastAPI(
     title="SpeakSense API",
-    description="Clinical Speech Diagnostic & Acoustic Telemetry Engine",
-    version="2.0.0",
+    description="Language-agnostic Clinical Speech Diagnostic & Acoustic Telemetry Engine",
+    version=API_VERSION,
     lifespan=lifespan,
 )
 
@@ -256,17 +316,41 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
+    expose_headers=["X-Request-ID", "X-Process-Time-ms"],
 )
 
 
 @app.middleware("http")
-async def timing_middleware(request: Request, call_next):
+async def security_timing_and_ratelimit(request: Request, call_next):
+    req_id = request.headers.get("x-request-id") or uuid.uuid4().hex[:12]
+    path = request.url.path
+
+    # Skip rate limiting for OPTIONS preflight & health probe
+    if request.method != "OPTIONS" and path not in ("/health", "/"):
+        ip = _client_ip(request)
+        bucket = f"{ip}:{'post' if request.method == 'POST' else 'get'}"
+        limit = RATE_LIMIT_POST_PER_MIN if request.method == "POST" else RATE_LIMIT_GET_PER_MIN
+        allowed, retry_after = _limiter.allow(bucket, limit)
+        if not allowed:
+            return JSONResponse(
+                status_code=429,
+                content={"error": f"Rate limit exceeded. Please wait {retry_after}s and try again."},
+                headers={"Retry-After": str(retry_after), "X-Request-ID": req_id},
+            )
+
     start = time.perf_counter()
     response = await call_next(request)
     elapsed_ms = (time.perf_counter() - start) * 1000
+
+    response.headers["X-Request-ID"] = req_id
     response.headers["X-Process-Time-ms"] = f"{elapsed_ms:.0f}"
-    if request.url.path not in ("/health", "/"):
-        log.info("%s %s -> %s (%.0f ms)", request.method, request.url.path, response.status_code, elapsed_ms)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "microphone=(self)"
+
+    if path not in ("/health", "/"):
+        log.info("[%s] %s %s -> %s (%.0f ms)", req_id, request.method, path, response.status_code, elapsed_ms)
     return response
 
 
@@ -284,8 +368,8 @@ async def unhandled_exception_handler(request: Request, _exc: Exception):
 def root():
     return {
         "name": "SpeakSense",
-        "version": "2.0.0",
-        "description": "Clinical Speech Diagnostic & Acoustic Telemetry Engine",
+        "version": API_VERSION,
+        "description": "Language-agnostic Clinical Speech Diagnostic & Acoustic Telemetry Engine",
         "capabilities": capabilities(),
     }
 
@@ -294,10 +378,22 @@ def root():
 def health():
     return {
         "status": "ok",
-        "version": "2.0.0",
+        "version": API_VERSION,
         "total_features": TOTAL_FEATURES,
         "capabilities": capabilities(),
-        "limits": {"max_upload_mb": MAX_UPLOAD_MB},
+        "limits": {
+            "max_upload_mb": MAX_UPLOAD_MB,
+            "rate_limit_post_per_min": RATE_LIMIT_POST_PER_MIN,
+        },
+    }
+
+
+@app.get("/languages")
+def languages():
+    return {
+        "default": "auto",
+        "accepts_any_iso2": True,
+        "languages": SUPPORTED_LANGUAGES,
     }
 
 
@@ -311,7 +407,6 @@ def feature_catalogue():
 
 @app.get("/demo/sample")
 def demo_sample():
-    """Serve bundled sample.wav so deployed visitors can test instantly."""
     if not DEMO_SAMPLE_PATH.exists():
         raise HTTPException(status_code=404, detail="Demo sample audio not found on server.")
     return FileResponse(DEMO_SAMPLE_PATH, media_type="audio/wav", filename="speaksense_demo.wav")
@@ -319,10 +414,7 @@ def demo_sample():
 
 @app.post("/analyze")
 def analyze_audio(file: UploadFile = File(...)):
-    """Normalize uploaded audio, extract 75 features + contours, classify & explain.
-
-    Defined as a sync handler so FastAPI runs CPU-heavy acoustic DSP in a worker thread.
-    """
+    """Normalize upload, extract 86 language-agnostic features, contours, quality gate & verdict."""
     raw_path = save_upload_stream(file)
     try:
         return JSONResponse(_run_analysis(raw_path, file.filename or "recording.wav"))
@@ -333,28 +425,32 @@ def analyze_audio(file: UploadFile = File(...)):
 
 
 @app.post("/transcribe")
-def transcribe_audio(file: UploadFile = File(...), language: str = "kn"):
-    """Transcribe speech using Groq Whisper API (preferred) or local faster-whisper."""
+def transcribe_audio(file: UploadFile = File(...), language: str = "auto"):
+    """Transcribe speech in any of 99+ languages (auto-detect default) via Groq Whisper or local fallback."""
     engine = transcription_engine()
     if engine is None:
         return JSONResponse(
             {"error": "Transcription is not configured on this server (set GROQ_API_KEY or install faster-whisper)."},
             status_code=503,
         )
-    if language not in SUPPORTED_LANGUAGES:
-        language = "auto"
+    lang = (language or "auto").strip().lower()
+    if not is_valid_language_code(lang):
+        lang = "auto"
 
     raw_path = save_upload_stream(file)
     wav_path = None
     try:
         wav_path, _, _ = normalize_to_temp_wav(raw_path, max_duration_sec=180)
         if engine == "groq":
-            out = transcribe_via_groq(wav_path, GROQ_API_KEY, language=language, model=GROQ_MODEL)
+            out = transcribe_via_groq(wav_path, GROQ_API_KEY, language=lang, model=GROQ_MODEL)
             return JSONResponse({"filename": file.filename, "diarized": False, "num_speakers": 1, **out})
 
         from transcription import transcribe_segment
         model = _get_whisper()
-        chunks = transcribe_segment(wav_path, model, language=language)
+        chunks = transcribe_segment(wav_path, model, language=lang)
+        full_text = " ".join(c["text"] for c in chunks)
+        duration = round(max((c["end"] for c in chunks), default=0.0), 2)
+        word_count = len(full_text.split()) if full_text else 0
         segments = [
             {
                 "speaker": "speaker-1",
@@ -368,9 +464,14 @@ def transcribe_audio(file: UploadFile = File(...), language: str = "kn"):
         return JSONResponse({
             "filename": file.filename,
             "engine": "local",
+            "task": "transcribe",
             "model": WHISPER_MODEL,
-            "language": language,
-            "transcription": " ".join(c["text"] for c in chunks),
+            "language": lang,
+            "is_rtl": False,
+            "duration_sec": duration,
+            "word_count": word_count,
+            "speaking_pace_wpm": round((word_count / duration) * 60.0, 1) if duration > 0.5 else 0.0,
+            "transcription": full_text,
             "segments": segments,
             "diarized": False,
             "num_speakers": 1,
@@ -383,9 +484,32 @@ def transcribe_audio(file: UploadFile = File(...), language: str = "kn"):
         _cleanup(raw_path, wav_path)
 
 
+@app.post("/translate")
+def translate_audio(file: UploadFile = File(...)):
+    """Translate speech from ANY spoken language directly into English via Groq Whisper."""
+    if not GROQ_API_KEY:
+        return JSONResponse(
+            {"error": "Translation requires GROQ_API_KEY to be configured on this server."},
+            status_code=503,
+        )
+
+    raw_path = save_upload_stream(file)
+    wav_path = None
+    try:
+        wav_path, _, _ = normalize_to_temp_wav(raw_path, max_duration_sec=180)
+        out = translate_via_groq(wav_path, GROQ_API_KEY, model=GROQ_MODEL)
+        return JSONResponse({"filename": file.filename, "diarized": False, "num_speakers": 1, **out})
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=502)
+    finally:
+        _cleanup(raw_path, wav_path)
+
+
 @app.post("/transcribe/diarized")
-def transcribe_diarized_audio(file: UploadFile = File(...), language: str = "kn"):
-    """Speaker-diarized transcription when pyannote + HF_TOKEN are available, else single-speaker."""
+def transcribe_diarized_audio(file: UploadFile = File(...), language: str = "auto"):
+    """Speaker-diarized transcription when pyannote + HF_TOKEN are installed, else single-speaker."""
     if not (HAS_DIARIZATION and HF_TOKEN and HAS_LOCAL_WHISPER):
         return transcribe_audio(file=file, language=language)
 
@@ -403,11 +527,19 @@ def transcribe_diarized_audio(file: UploadFile = File(...), language: str = "kn"
         for s in enriched:
             s.pop("segment_file", None)
         speakers = sorted({s["speaker"] for s in enriched})
+        full_text = " ".join(s.get("transcription", "") for s in enriched).strip()
+        duration = round(max((s.get("end", 0.0) for s in enriched), default=0.0), 2)
+        word_count = len(full_text.split()) if full_text else 0
         return JSONResponse({
             "filename": file.filename,
             "engine": "local_diarized",
+            "task": "transcribe",
             "language": language,
-            "transcription": " ".join(s.get("transcription", "") for s in enriched).strip(),
+            "is_rtl": False,
+            "duration_sec": duration,
+            "word_count": word_count,
+            "speaking_pace_wpm": round((word_count / duration) * 60.0, 1) if duration > 0.5 else 0.0,
+            "transcription": full_text,
             "segments": enriched,
             "diarized": True,
             "num_speakers": len(speakers),
@@ -487,11 +619,10 @@ def get_training_status():
 @app.get("/train/info")
 def get_train_info():
     models_dir = ROOT_DIR / "models"
-    models_status = {}
-    for task in ("age_classification", "gender_classification", "typicality_classification"):
-        p = models_dir / f"{task}_model.pkl"
-        models_status[task] = {"exists": p.exists()}
     return {
         "training_enabled": ENABLE_TRAINING,
-        "models": models_status,
+        "models": {
+            task: {"exists": (models_dir / f"{task}_model.pkl").exists()}
+            for task in ("age_classification", "gender_classification", "typicality_classification")
+        },
     }

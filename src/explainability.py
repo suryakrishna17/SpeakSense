@@ -1,4 +1,4 @@
-"""Explainability & clinical threshold comparison for SpeakSense."""
+"""Explainability, composite voice index, and clinical threshold comparison."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ CLINICAL_RANGES: dict[str, dict] = {
         "display_max": 1.2,
         "unit": "dB",
         "label": "Shimmer (Local)",
-        "note": "Cycle-to-cycle vocal amplitude variation",
+        "note": "Cycle-to-cycle vocal amplitude variation (true Praat dB)",
     },
     "hnr_mean_db": {
         "normal": (20.0, 40.0),
@@ -39,13 +39,13 @@ CLINICAL_RANGES: dict[str, dict] = {
         "unit": "dB",
         "label": "Harmonics-to-Noise Ratio",
         "inverted": True,
-        "note": "Higher values indicate clearer, less breathy voice",
+        "note": "Higher values indicate clearer, less breathy phonation",
     },
-    "f0_mean_hz": {
+    "f0_median_hz": {
         "normal": (85.0, 255.0),
         "display_max": 450.0,
         "unit": "Hz",
-        "label": "Fundamental Frequency (F0)",
+        "label": "Median Pitch (F0)",
         "note": "Adult normative band (children typically 250–400 Hz)",
     },
     "voiced_fraction": {
@@ -54,7 +54,14 @@ CLINICAL_RANGES: dict[str, dict] = {
         "unit": "",
         "label": "Voiced Speech Fraction",
         "inverted": True,
-        "note": "Share of total duration with active phonation",
+        "note": "Share of total duration with active speech energy",
+    },
+    "syllable_rate_hz": {
+        "normal": (2.5, 6.0),
+        "display_max": 9.0,
+        "unit": "syl/s",
+        "label": "Acoustic Syllable Rate",
+        "note": "Language-agnostic envelope peak rate estimate",
     },
     "f1_mean_hz": {
         "normal": (300.0, 900.0),
@@ -74,6 +81,8 @@ CLINICAL_RANGES: dict[str, dict] = {
 
 FEATURE_LABELS: dict[str, str] = {
     "f0_mean_hz": "Average pitch (F0)",
+    "f0_median_hz": "Median pitch (F0)",
+    "f0_iqr_hz": "Pitch IQR spread",
     "f0_std_hz": "Pitch variability",
     "f0_min_hz": "Minimum pitch",
     "f0_max_hz": "Maximum pitch",
@@ -87,15 +96,90 @@ FEATURE_LABELS: dict[str, str] = {
     "hnr_mean_db": "Voice clarity (HNR)",
     "voiced_fraction": "Voiced speech ratio",
     "pause_count": "Pause count",
+    "avg_pause_duration_sec": "Avg. pause duration",
+    "syllable_rate_hz": "Syllable rate (est.)",
+    "articulation_rate_hz": "Articulation rate (est.)",
     "speech_rate_approx": "Pause rate (pauses/s)",
     "spectral_centroid_mean": "Spectral brightness",
     "f1_mean_hz": "First formant (F1)",
     "f2_mean_hz": "Second formant (F2)",
     "f3_mean_hz": "Third formant (F3)",
+    "f1_std_hz": "F1 dispersion",
+    "f2_std_hz": "F2 dispersion",
     "rms_mean": "Average loudness (RMS)",
     "rms_std": "Loudness variability",
+    "energy_entropy": "Energy entropy",
+    "estimated_snr_db": "Estimated SNR",
     "zcr_mean": "Zero-crossing rate",
 }
+
+
+def _clamp(v: float, lo: float = 0.0, hi: float = 100.0) -> float:
+    return max(lo, min(hi, float(v)))
+
+
+def compute_voice_quality_index(features: dict) -> dict:
+    """Compute a transparent 0–100 non-calibrated acoustic composite index.
+
+    This is an interpretable screening summary combining vocal stability,
+    harmonic clarity, voicing fluency, articulatory resonance, and signal projection.
+    """
+    jitter = float(features.get("jitter_local_pct", 0.0) or 0.0)
+    shimmer = float(features.get("shimmer_local_db", 0.0) or 0.0)
+    hnr = float(features.get("hnr_mean_db", 0.0) or 0.0)
+    voiced = float(features.get("voiced_fraction", 0.0) or 0.0)
+    f0_iqr = float(features.get("f0_iqr_hz", features.get("f0_std_hz", 0.0)) or 0.0)
+    f0_med = float(features.get("f0_median_hz", features.get("f0_mean_hz", 0.0)) or 0.0)
+    f2_std = float(features.get("f2_std_hz", 0.0) or 0.0)
+    syl = float(features.get("syllable_rate_hz", 0.0) or 0.0)
+    snr = float(features.get("estimated_snr_db", 0.0) or 0.0)
+
+    if f0_med <= 0.0:
+        return {
+            "overall": 0,
+            "band": "unscored",
+            "subscores": {
+                "stability": 0,
+                "clarity": 0,
+                "fluency": 0,
+                "resonance": 0,
+                "projection": 0,
+            },
+        }
+
+    jitter_score = _clamp(100.0 - (jitter / 2.6) * 100.0)
+    shimmer_score = _clamp(100.0 - (shimmer / 1.1) * 100.0)
+    stability = round(0.5 * jitter_score + 0.5 * shimmer_score)
+
+    clarity = round(_clamp((hnr / 26.0) * 100.0))
+
+    syl_score = 100.0 if 2.5 <= syl <= 6.0 else _clamp(100.0 - min(abs(syl - 2.5), abs(syl - 6.0)) * 22.0)
+    fluency = round(0.55 * _clamp(voiced * 115.0) + 0.45 * syl_score)
+
+    resonance = round(_clamp(0.6 * min(100.0, (f2_std / 520.0) * 100.0) + 0.4 * _clamp(100.0 - max(0.0, f0_iqr - 90.0))))
+    projection = round(_clamp((snr / 32.0) * 100.0))
+
+    overall = round(
+        0.30 * stability
+        + 0.25 * clarity
+        + 0.20 * fluency
+        + 0.15 * resonance
+        + 0.10 * projection
+    )
+    band = "strong" if overall >= 75 else ("moderate" if overall >= 52 else "review")
+
+    return {
+        "overall": int(_clamp(overall)),
+        "band": band,
+        "subscores": {
+            "stability": int(stability),
+            "clarity": int(clarity),
+            "fluency": int(fluency),
+            "resonance": int(resonance),
+            "projection": int(projection),
+        },
+        "note": "Composite acoustic screening index (non-calibrated; for comparative tracking and triage only).",
+    }
 
 
 def _load_model(task_name: str) -> dict | None:
@@ -163,7 +247,6 @@ def compute_shap_values(features: dict, task_name: str) -> dict:
         except Exception:
             pass
 
-    # Fallback to Random Forest Gini importances when SHAP is unavailable
     try:
         imp_dict = {col: float(rf.feature_importances_[i]) for i, col in enumerate(feature_cols)}
         return {
@@ -180,7 +263,11 @@ def compute_shap_values(features: dict, task_name: str) -> dict:
         return {"available": False, "error": str(exc), "prediction": prediction, "confidence": confidence}
 
 
-def generate_clinical_explanation(features: dict, classification: dict) -> dict:
+def generate_clinical_explanation(
+    features: dict,
+    classification: dict,
+    recording_quality: dict | None = None,
+) -> dict:
     age = classification.get("age", {}).get("prediction", "unknown")
     gender = classification.get("gender", {}).get("prediction", "unknown")
     typicality = classification.get("typicality", {}).get("prediction", "unknown")
@@ -198,7 +285,7 @@ def generate_clinical_explanation(features: dict, classification: dict) -> dict:
         inv = ref.get("inverted", False)
 
         status = "normal"
-        if val == 0.0 and key in ("f0_mean_hz", "hnr_mean_db", "f1_mean_hz", "f2_mean_hz"):
+        if val == 0.0 and key in ("f0_median_hz", "hnr_mean_db", "f1_mean_hz", "f2_mean_hz", "syllable_rate_hz"):
             status = "unmeasured"
         elif inv:
             if val < lo:
@@ -235,21 +322,21 @@ def generate_clinical_explanation(features: dict, classification: dict) -> dict:
         )
     elif age == "child":
         parts.append(
-            "Acoustic markers point toward a child speaker profile, with elevated fundamental frequency "
+            "Acoustic markers point toward a child speaker profile, with elevated median fundamental frequency "
             "and higher formant resonances consistent with a shorter vocal tract."
         )
     else:
         gender_phrase = f" ({gender} pitch profile)" if gender in ("male", "female") else ""
         parts.append(
-            f"Acoustic profile is consistent with an adult speaker{gender_phrase}, with pitch and "
-            "formant values aligned within expected adult bands."
+            f"Acoustic profile is consistent with an adult speaker{gender_phrase}. "
+            "All vocal-tract and perturbation features are language-agnostic."
         )
 
     if typicality == "atypical":
         if flags:
             parts.append(
                 f"Voice quality screening flagged {len(flags)} parameter(s): {'; '.join(flags[:3])}. "
-                "These perturbations may warrant follow-up evaluation by a speech-language pathologist."
+                "These perturbations may warrant follow-up review by a speech-language pathologist."
             )
         else:
             parts.append(
@@ -258,8 +345,14 @@ def generate_clinical_explanation(features: dict, classification: dict) -> dict:
             )
     elif typicality == "typical":
         parts.append(
-            "Jitter, shimmer (dB), and harmonics-to-noise ratio all remain within typical clinical "
+            "Jitter, true decibel shimmer, and harmonics-to-noise ratio all remain within typical clinical "
             "screening limits."
+        )
+
+    if recording_quality and recording_quality.get("grade") == "poor":
+        parts.append(
+            "Note: Signal quality was rated POOR (noise, clipping, or short duration), which can inflate "
+            "perturbation values — consider re-recording in a quieter environment."
         )
 
     return {
@@ -275,10 +368,14 @@ def generate_clinical_explanation(features: dict, classification: dict) -> dict:
     }
 
 
-def explain_all(features: dict, classification: dict) -> dict:
+def explain_all(
+    features: dict,
+    classification: dict,
+    recording_quality: dict | None = None,
+) -> dict:
     return {
         "age_explanation": compute_shap_values(features, "age_classification"),
         "gender_explanation": compute_shap_values(features, "gender_classification"),
         "typicality_explanation": compute_shap_values(features, "typicality_classification"),
-        "clinical": generate_clinical_explanation(features, classification),
+        "clinical": generate_clinical_explanation(features, classification, recording_quality=recording_quality),
     }

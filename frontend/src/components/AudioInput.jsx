@@ -2,13 +2,52 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   FileAudio2,
+  Globe2,
+  Languages,
   Loader2,
   Mic,
   Play,
   Square,
-  Upload,
   Sparkles,
+  Upload,
 } from "lucide-react";
+
+const FALLBACK_LANGUAGES = {
+  auto: "Auto-detect (99+ languages)",
+  en: "English",
+  es: "Spanish",
+  fr: "French",
+  de: "German",
+  pt: "Portuguese",
+  it: "Italian",
+  nl: "Dutch",
+  ru: "Russian",
+  ar: "Arabic",
+  zh: "Chinese (Mandarin)",
+  ja: "Japanese",
+  ko: "Korean",
+  hi: "Hindi",
+  kn: "Kannada",
+  ta: "Tamil",
+  te: "Telugu",
+  ml: "Malayalam",
+  mr: "Marathi",
+  bn: "Bengali",
+  gu: "Gujarati",
+  pa: "Punjabi",
+  ur: "Urdu",
+  tr: "Turkish",
+  vi: "Vietnamese",
+  th: "Thai",
+  id: "Indonesian",
+  pl: "Polish",
+  sv: "Swedish",
+  sw: "Swahili",
+  fa: "Persian",
+  he: "Hebrew",
+  uk: "Ukrainian",
+  el: "Greek",
+};
 
 function pickRecorderMime() {
   if (typeof MediaRecorder === "undefined") return "";
@@ -39,10 +78,15 @@ export default function AudioInput({
   analyzing,
   language,
   onLanguageChange,
+  supportedLanguages,
   onTranscribe,
   transcribing,
+  onTranslate,
+  translating,
   transcriptionEnabled,
+  translateEnabled,
   transcriptionEngine,
+  featureCount = 86,
   onError,
 }) {
   const [dragging, setDragging] = useState(false);
@@ -54,7 +98,6 @@ export default function AudioInput({
   const audioRef = useRef(null);
   const canvasRef = useRef(null);
 
-  // Recording refs
   const mediaRecorderRef = useRef(null);
   const streamRef = useRef(null);
   const chunksRef = useRef([]);
@@ -62,11 +105,14 @@ export default function AudioInput({
   const micCtxRef = useRef(null);
   const micAnimRef = useRef(null);
 
-  // Playback visualizer refs
   const playCtxRef = useRef(null);
   const playAnalyserRef = useRef(null);
   const playSourceRef = useRef(null);
   const playAnimRef = useRef(null);
+
+  const languageMap = supportedLanguages && Object.keys(supportedLanguages).length > 0
+    ? supportedLanguages
+    : FALLBACK_LANGUAGES;
 
   const stopPlaybackViz = useCallback(() => {
     if (playAnimRef.current) {
@@ -105,27 +151,20 @@ export default function AudioInput({
     setMicLevel(0);
   }, []);
 
-  useEffect(() => {
-    return () => {
-      cleanupPlaybackCtx();
-      stopMicMeter();
-    };
+  useEffect(() => () => {
+    cleanupPlaybackCtx();
+    stopMicMeter();
   }, [cleanupPlaybackCtx, stopMicMeter]);
 
   useEffect(() => {
     cleanupPlaybackCtx();
   }, [audioURL, cleanupPlaybackCtx]);
 
-  const handleFilePick = (f) => {
-    if (!f) return;
-    onSelectFile(f);
-  };
-
   const onDrop = (e) => {
     e.preventDefault();
     setDragging(false);
     const f = e.dataTransfer.files?.[0];
-    if (f) handleFilePick(f);
+    if (f) onSelectFile(f);
   };
 
   const startRecording = async () => {
@@ -153,7 +192,6 @@ export default function AudioInput({
         if (blob.size > 0) onSelectFile(recorded);
       };
 
-      // Live mic level bar
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (AudioCtx) {
         const ctx = new AudioCtx();
@@ -170,8 +208,7 @@ export default function AudioInput({
             const v = (buf[i] - 128) / 128;
             sum += v * v;
           }
-          const rms = Math.sqrt(sum / buf.length);
-          setMicLevel(Math.min(100, Math.round(rms * 280)));
+          setMicLevel(Math.min(100, Math.round(Math.sqrt(sum / buf.length) * 280)));
           micAnimRef.current = requestAnimationFrame(tick);
         };
         tick();
@@ -198,7 +235,6 @@ export default function AudioInput({
     const audioEl = audioRef.current;
     const canvas = canvasRef.current;
     if (!audioEl || !canvas) return;
-
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
 
@@ -218,7 +254,6 @@ export default function AudioInput({
       playCtxRef.current.resume().catch(() => {});
     }
 
-    // Retina-crisp canvas sizing
     const dpr = window.devicePixelRatio || 1;
     const rect = canvas.getBoundingClientRect();
     canvas.width = Math.max(1, Math.round(rect.width * dpr));
@@ -261,18 +296,8 @@ export default function AudioInput({
     return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
   };
 
-  const languages = [
-    ["kn", "KN"],
-    ["en", "EN"],
-    ["hi", "HI"],
-    ["ta", "TA"],
-    ["te", "TE"],
-    ["auto", "Auto"],
-  ];
-
   return (
     <div className="stack">
-      {/* Source Input Card */}
       <section className="panel panel-tight stack">
         <div className="eyebrow">
           <Upload size={13} />
@@ -296,9 +321,9 @@ export default function AudioInput({
           <input
             ref={fileInputRef}
             type="file"
-            accept="audio/*,.wav,.mp3,.m4a,.webm,.ogg,.flac,.aac"
+            accept="audio/*,.wav,.mp3,.m4a,.webm,.ogg,.flac,.aac,.opus"
             style={{ display: "none" }}
-            onChange={(e) => handleFilePick(e.target.files?.[0])}
+            onChange={(e) => e.target.files?.[0] && onSelectFile(e.target.files[0])}
           />
           <div className="dropzone-icon">
             {file ? <FileAudio2 size={20} color="#1e40af" /> : <Upload size={18} />}
@@ -308,8 +333,8 @@ export default function AudioInput({
           </div>
           <div className="dropzone-hint">
             {file
-              ? `${(file.size / 1024).toFixed(0)} KB · Ready for normalization`
-              : "WAV, MP3, M4A, WebM, OGG, FLAC (up to 25 MB)"}
+              ? `${(file.size / 1024).toFixed(0)} KB · Any language · Normalized to 16 kHz`
+              : "WAV, MP3, M4A, WebM, OGG, FLAC, OPUS (up to 25 MB)"}
           </div>
         </div>
 
@@ -328,7 +353,6 @@ export default function AudioInput({
             className="btn"
             onClick={onLoadDemo}
             disabled={demoLoading || demoAvailable === false}
-            title="Load built-in clinical sample audio"
           >
             {demoLoading ? <Loader2 size={14} className="spin" /> : <Play size={14} />}
             <span>Try Sample</span>
@@ -362,11 +386,10 @@ export default function AudioInput({
         )}
       </section>
 
-      {/* Run Pipeline Card */}
       <section className="panel panel-tight stack">
         <div className="eyebrow">
           <Activity size={13} />
-          <span>Analysis Controls</span>
+          <span>Screening &amp; Speech Pipeline</span>
         </div>
 
         <button
@@ -378,7 +401,7 @@ export default function AudioInput({
           {analyzing ? (
             <>
               <Loader2 size={16} className="spin" />
-              <span>Extracting 75 parameters…</span>
+              <span>Analyzing {featureCount} features…</span>
             </>
           ) : (
             <>
@@ -389,51 +412,66 @@ export default function AudioInput({
         </button>
 
         <div style={{ borderTop: "1px solid var(--rule)", paddingTop: 14 }} className="stack">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <span style={{ fontSize: 11.5, fontWeight: 600, color: "var(--ink-muted)", textTransform: "uppercase", letterSpacing: "0.06em" }}>
-              Transcript Language
-            </span>
-            <div className="lang-group" role="radiogroup" aria-label="Transcription language">
-              {languages.map(([code, lbl]) => (
-                <button
-                  key={code}
-                  type="button"
-                  className={`lang-btn ${language === code ? "active" : ""}`}
-                  onClick={() => onLanguageChange(code)}
-                >
-                  {lbl}
-                </button>
-              ))}
-            </div>
+          <label
+            htmlFor="ss-lang-select"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              fontSize: 11.5,
+              fontWeight: 600,
+              color: "var(--ink-muted)",
+              textTransform: "uppercase",
+              letterSpacing: "0.06em",
+            }}
+          >
+            <Globe2 size={13} />
+            <span>Speech Language (99+ supported)</span>
+          </label>
+
+          <select
+            id="ss-lang-select"
+            className="select-input"
+            style={{ width: "100%" }}
+            value={language}
+            onChange={(e) => onLanguageChange(e.target.value)}
+          >
+            {Object.entries(languageMap).map(([code, name]) => (
+              <option key={code} value={code}>
+                {code === "auto" ? `${name}` : `${name} (${code.toUpperCase()})`}
+              </option>
+            ))}
+          </select>
+
+          <div className="input-actions">
+            <button
+              type="button"
+              className="btn"
+              disabled={!file || transcribing || translating || transcriptionEnabled === false}
+              onClick={onTranscribe}
+            >
+              {transcribing ? <Loader2 size={14} className="spin" /> : <Sparkles size={14} color="#1e40af" />}
+              <span>Transcribe</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn"
+              disabled={!file || transcribing || translating || translateEnabled === false}
+              onClick={onTranslate}
+              title="Translate any spoken language directly into English"
+            >
+              {translating ? <Loader2 size={14} className="spin" /> : <Languages size={14} />}
+              <span>To English</span>
+            </button>
           </div>
 
-          <button
-            type="button"
-            className="btn btn-full"
-            disabled={!file || transcribing || transcriptionEnabled === false}
-            onClick={onTranscribe}
-          >
-            {transcribing ? (
-              <>
-                <Loader2 size={15} className="spin" />
-                <span>Transcribing speech…</span>
-              </>
-            ) : (
-              <>
-                <Sparkles size={15} color="#1e40af" />
-                <span>Transcribe Audio</span>
-              </>
-            )}
-          </button>
-
-          {transcriptionEnabled === false && (
-            <div style={{ fontSize: 11.5, color: "var(--ink-muted)", lineHeight: 1.4 }}>
-              Set <span className="mono">GROQ_API_KEY</span> on Render to enable zero-RAM Whisper transcription.
-            </div>
-          )}
           {transcriptionEngine && (
             <div style={{ fontSize: 11.5, color: "var(--ink-muted)" }}>
-              Engine: <span className="mono">{transcriptionEngine === "groq" ? "Groq Whisper API" : "Local faster-whisper"}</span>
+              Engine:{" "}
+              <span className="mono">
+                {transcriptionEngine === "groq" ? "Groq Whisper Large v3 Turbo" : "Local faster-whisper"}
+              </span>
             </div>
           )}
         </div>
