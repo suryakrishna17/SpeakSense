@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.so
+.venv/
+venv/
+.pytest_cache/
+
+# Env & secrets
+.env
+.env.local
+frontend/.env
+frontend/.env.local
+
+# Node / Vite
+frontend/node_modules/
+frontend/dist/
+
+# Outputs & local datasets
+outputs/
+datasets/
+*.pkl
+!models/.gitkeep
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

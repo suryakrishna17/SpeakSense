@@ -1,0 +1,18 @@
+# Optional heavy local ML / ASR / Diarization dependencies
+# Install these ONLY for local training, GPU hosts, or offline Whisper/pyannote.
+# Render Free deploys do NOT need this file (transcription uses GROQ_API_KEY).
+
+-r requirements.txt
+
+# Training & Explainability
+xgboost>=2.1.0
+shap>=0.45.1
+imbalanced-learn>=0.13.0
+
+# Local Kannada/Multilingual ASR
+faster-whisper>=1.1.0
+
+# Local Speaker Diarization (requires HUGGINGFACE_TOKEN)
+torch>=2.2.0
+torchaudio>=2.2.0
+pyannote.audio>=3.3.0

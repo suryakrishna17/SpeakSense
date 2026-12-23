@@ -1,0 +1,24 @@
+# Render Blueprint — 1-click deploy for SpeakSense FastAPI backend
+services:
+  - type: web
+    name: speaksense-api
+    runtime: python
+    plan: free
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    startCommand: uvicorn src.api:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.11"
+      - key: SPEAKSENSE_CORS_ORIGINS
+        sync: false # Set to your Vercel URL, e.g. https://speaksense.vercel.app
+      - key: SPEAKSENSE_MAX_UPLOAD_MB
+        value: "25"
+      - key: SPEAKSENSE_MAX_DURATION_SEC
+        value: "180"
+      - key: SPEAKSENSE_ENABLE_TRAINING
+        value: "false"
+      - key: GROQ_API_KEY
+        sync: false # Free key from console.groq.com for Kannada/English Whisper ASR
+      - key: SPEAKSENSE_GROQ_MODEL
+        value: "whisper-large-v3-turbo"
