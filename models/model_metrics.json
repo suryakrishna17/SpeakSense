@@ -1,0 +1,125 @@
+{
+  "trained_at": "2026-12-24T08:35:22.486111+00:00",
+  "total_features": 86,
+  "stack": "RandomForest + HistGradientBoosting + RBF-SVM (pure scikit-learn soft voting)",
+  "cv_policy": "Speaker-disjoint StratifiedGroupKFold (zero speaker leakage)",
+  "datasets": [
+    {
+      "name": "TORGO Clinical Subset",
+      "repo": "birgermoell/dysarthria",
+      "role": "Dysarthria vs healthy + gender + adult"
+    },
+    {
+      "name": "RAVDESS Speech",
+      "repo": "MahiA/RAVDESS",
+      "role": "Balanced adult male/female speech (24 actors)"
+    },
+    {
+      "name": "SpeechOcean762 Child Subset",
+      "repo": "ltuncay/chime-speechocean762-child-subset",
+      "role": "Child speech"
+    }
+  ],
+  "models": {
+    "age_classification": {
+      "task": "age_classification",
+      "model_path": "C:\\Users\\surya\\.gemini\\antigravity\\scratch\\SpeakSense\\models\\age_classification_model.pkl",
+      "model_size_kb": 269.6,
+      "cv_strategy": "StratifiedGroupKFold (5-fold speaker-disjoint)",
+      "architecture": "RandomForest + HistGradientBoosting + RBF-SVM (soft voting)",
+      "samples": 475,
+      "unique_speakers": 85,
+      "class_counts": {
+        "adult": 259,
+        "child": 216
+      },
+      "accuracy": 0.9726,
+      "balanced_accuracy": 0.9718,
+      "f1_weighted": 0.9726,
+      "f1_macro": 0.9724,
+      "roc_auc": 0.9974,
+      "confusion_matrix": [
+        [
+          254,
+          5
+        ],
+        [
+          8,
+          208
+        ]
+      ],
+      "labels": [
+        "adult",
+        "child"
+      ],
+      "dataset": "SpeechOcean762 (child) vs RAVDESS + healthy TORGO (adult)"
+    },
+    "gender_classification": {
+      "task": "gender_classification",
+      "model_path": "C:\\Users\\surya\\.gemini\\antigravity\\scratch\\SpeakSense\\models\\gender_classification_model.pkl",
+      "model_size_kb": 330.3,
+      "cv_strategy": "StratifiedGroupKFold (5-fold speaker-disjoint)",
+      "architecture": "RandomForest + HistGradientBoosting + RBF-SVM (soft voting)",
+      "samples": 591,
+      "unique_speakers": 39,
+      "class_counts": {
+        "female": 296,
+        "male": 295
+      },
+      "accuracy": 0.934,
+      "balanced_accuracy": 0.934,
+      "f1_weighted": 0.934,
+      "f1_macro": 0.934,
+      "roc_auc": 0.9759,
+      "confusion_matrix": [
+        [
+          284,
+          12
+        ],
+        [
+          27,
+          268
+        ]
+      ],
+      "labels": [
+        "female",
+        "male"
+      ],
+      "dataset": "RAVDESS (24 actors) + TORGO (15 speakers)"
+    },
+    "typicality_classification": {
+      "task": "typicality_classification",
+      "model_path": "C:\\Users\\surya\\.gemini\\antigravity\\scratch\\SpeakSense\\models\\typicality_classification_model.pkl",
+      "model_size_kb": 383.5,
+      "cv_strategy": "StratifiedGroupKFold (5-fold speaker-disjoint)",
+      "architecture": "RandomForest + HistGradientBoosting + RBF-SVM (soft voting)",
+      "samples": 399,
+      "unique_speakers": 15,
+      "class_counts": {
+        "atypical": 199,
+        "typical": 200
+      },
+      "accuracy": 0.604,
+      "balanced_accuracy": 0.6037,
+      "f1_weighted": 0.599,
+      "f1_macro": 0.5989,
+      "roc_auc": 0.6302,
+      "confusion_matrix": [
+        [
+          98,
+          101
+        ],
+        [
+          57,
+          143
+        ]
+      ],
+      "labels": [
+        "atypical",
+        "typical"
+      ],
+      "dataset": "TORGO Clinical Dysarthria Database (birgermoell/dysarthria, 15 speakers)"
+    }
+  },
+  "elapsed_sec": 63.5
+}

@@ -131,12 +131,19 @@ def test_api_endpoints_end_to_end():
     assert len(body["all_features"]) == TOTAL_FEATURES
     assert len(body["mfccs"]) == 13
     assert len(body["contours"]["times_sec"]) == len(body["contours"]["f0_hz"])
+    assert body["model_mode"] == "ensemble_ml", f"Expected ensemble_ml, got {body['model_mode']}"
     assert body["recording_quality"]["grade"] in ("good", "fair", "poor")
     assert 0 <= body["voice_quality_index"]["overall"] <= 100
     assert body["all_features"]["shimmer_local_db"] > 0.05
     assert body["all_features"]["hnr_mean_db"] > 0.0
     assert body["all_features"]["jitter_local_pct"] > 0.0
     assert body["all_features"]["f0_median_hz"] > 0.0
+
+    # Model metrics card endpoint
+    mm = client.get("/models/metrics")
+    assert mm.status_code == 200
+    assert mm.json()["available"] is True
+    assert "gender_classification" in mm.json()["models"]
 
     # In-memory PDF report generation
     pdf_resp = client.post("/report", json={

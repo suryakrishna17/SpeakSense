@@ -28,6 +28,12 @@ export async function fetchCatalogue() {
   return res.json();
 }
 
+export async function fetchModelMetrics() {
+  const res = await fetch(`${API_BASE}/models/metrics`);
+  if (!res.ok) throw new Error(await parseError(res, "Could not load model metrics."));
+  return res.json();
+}
+
 export async function fetchDemoSample() {
   const res = await fetch(`${API_BASE}/demo/sample`);
   if (!res.ok) throw new Error(await parseError(res, "Demo sample audio is unavailable."));

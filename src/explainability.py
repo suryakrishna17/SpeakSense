@@ -183,10 +183,9 @@ def compute_voice_quality_index(features: dict) -> dict:
 
 
 def _load_model(task_name: str) -> dict | None:
-    path = MODELS_DIR / f"{task_name}_model.pkl"
-    if not path.exists():
-        return None
-    return joblib.load(path)
+    from classification import load_model_bundle
+
+    return load_model_bundle(task_name)
 
 
 def _top_features(values: dict[str, float], n: int = 10) -> list[dict]:

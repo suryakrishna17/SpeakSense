@@ -1,4 +1,4 @@
-import { Activity, BookOpen, GitCompareArrows, History } from "lucide-react";
+import { Activity, BookOpen, BrainCircuit, GitCompareArrows, History } from "lucide-react";
 
 const STATUS_LABEL = {
   online: "API Online",
@@ -10,6 +10,7 @@ export default function Header({ view, onNavigate, apiStatus, historyCount }) {
   const navItems = [
     { id: "analyze", label: "Analyze", icon: Activity },
     { id: "compare", label: "Compare", icon: GitCompareArrows },
+    { id: "models", label: "Models", icon: BrainCircuit },
     { id: "catalogue", label: "Parameters", icon: BookOpen },
     { id: "history", label: "History", icon: History, count: historyCount },
   ];

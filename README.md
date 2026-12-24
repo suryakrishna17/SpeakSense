@@ -147,6 +147,22 @@ For speech-to-text (`POST /transcribe`), the default **`auto`** mode automatical
 
 ---
 
+## 📊 Trained Model Benchmarks (Speaker-Disjoint CV)
+
+Three pure `scikit-learn` soft-voting ensembles (`RandomForestClassifier` + `HistGradientBoostingClassifier` + `RBF-SVM`, **983 KB total** compressed in `models/`) trained on real, ungated open speech datasets and evaluated with strict **speaker-disjoint 5-fold `StratifiedGroupKFold`** (zero speaker leakage across folds):
+
+| Model | Dataset Source | Samples | Speakers | Balanced Acc | Weighted F1 | ROC-AUC | Size |
+|---|---|---:|---:|---:|---:|---:|---:|
+| **`age_classification`** *(Adult vs Child)* | SpeechOcean762 (ages 6–13) vs RAVDESS + healthy TORGO | 475 | 85 | **97.2%** | **97.3%** | **0.9974** | 269.6 KB |
+| **`gender_classification`** *(Male vs Female)* | RAVDESS (24 actors) + TORGO (15 speakers) | 591 | 39 | **93.4%** | **93.4%** | **0.9759** | 330.3 KB |
+| **`typicality_classification`** *(Dysarthria vs Healthy)* | TORGO Clinical Subset (`birgermoell/dysarthria`) | 399 | 15 | 60.4% | 59.9% | 0.6302 | 383.5 KB |
+
+> **Honest Limitations:** Speaker-disjoint ablation on TORGO (15 speakers, short isolated clips) revealed raw MFCCs/spectral features overfit speaker/mic identity (`AUC 0.497`), so `typicality_classification` uses universal timing & voicing features (`voiced_fraction`, pause duration/count, pause rate → `AUC 0.630`). Treat dysarthria scores as an exploratory screening signal, not a clinical diagnosis. For `age_classification`, child samples come from SpeechOcean762 read speech while adult samples come from RAVDESS/TORGO (mild domain shift caveat).
+
+Reproduce end-to-end with `python scripts/download_and_train.py`, or inspect live out-of-fold confusion matrices via the **Models** tab (`GET /models/metrics`).
+
+---
+
 ## 📊 Acoustic Parameter Taxonomy (`86` Parameters)
 
 | Family | Count | Unit | Primary Role |

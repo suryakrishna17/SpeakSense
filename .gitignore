@@ -20,6 +20,7 @@ frontend/dist/
 outputs/
 datasets/
 *.pkl
+!models/*.pkl
 !models/.gitkeep
 
 # OS / Editor

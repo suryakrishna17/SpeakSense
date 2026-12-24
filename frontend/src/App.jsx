@@ -10,6 +10,7 @@ import ShapDrivers from "./components/ShapDrivers";
 import TranscriptPanel from "./components/TranscriptPanel";
 import FeatureExplorer from "./components/FeatureExplorer";
 import CatalogueView from "./components/CatalogueView";
+import ModelsView from "./components/ModelsView";
 import CompareView from "./components/CompareView";
 import HistoryView from "./components/HistoryView";
 
@@ -316,6 +317,7 @@ export default function App() {
         )}
 
         {view === "compare" && <CompareView history={history} />}
+        {view === "models" && <ModelsView />}
         {view === "catalogue" && <CatalogueView />}
         {view === "history" && (
           <HistoryView

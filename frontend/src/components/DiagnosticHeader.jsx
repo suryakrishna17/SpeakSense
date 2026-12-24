@@ -118,7 +118,7 @@ export default function DiagnosticHeader({
           <div>
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
               <span className={`pill-badge ${isML ? "cobalt" : ""}`}>
-                {isML ? "Ensemble ML (RF + XGB + SVM)" : "Clinical Threshold Heuristic"}
+                {isML ? "Ensemble ML (RF + HGB + SVM)" : "Clinical Threshold Heuristic"}
               </span>
               {rq && (
                 <span className={`pill-badge ${rq.grade === "good" ? "emerald" : rq.grade === "fair" ? "ochre" : "crimson"}`}>
