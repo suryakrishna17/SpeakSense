@@ -500,17 +500,17 @@ select {
 
 .gm-hero-orb {
   position: absolute;
-  width: min(94%, 470px);
+  width: min(96%, 480px);
   aspect-ratio: 1 / 1;
   object-fit: cover;
   border-radius: 50%;
-  mix-blend-mode: lighten;
+  mix-blend-mode: screen;
   opacity: 0.96;
   pointer-events: none;
-  filter: saturate(1.18) contrast(1.06);
+  filter: saturate(1.22) contrast(1.08);
   animation: orbFloat 8s ease-in-out infinite;
-  -webkit-mask-image: radial-gradient(circle, black 58%, transparent 74%);
-  mask-image: radial-gradient(circle, black 58%, transparent 74%);
+  -webkit-mask-image: radial-gradient(circle, black 44%, transparent 68%);
+  mask-image: radial-gradient(circle, black 44%, transparent 68%);
 }
 
 @keyframes orbFloat {
@@ -793,7 +793,7 @@ select {
 }
 
 .btn:disabled {
-  opacity: 0.45;
+  opacity: 0.62;
   cursor: not-allowed;
 }
 
@@ -801,6 +801,13 @@ select {
   background: var(--violet);
   border-color: var(--violet);
   color: #ffffff;
+}
+
+.btn-primary:disabled {
+  background: rgba(92, 49, 255, 0.46);
+  border-color: rgba(92, 49, 255, 0.35);
+  color: #ffffff;
+  opacity: 1;
 }
 
 .btn-primary:hover:not(:disabled) {
@@ -898,6 +905,7 @@ select {
 .dropzone-hint {
   font-size: 12px;
   color: var(--ink-muted);
+  text-wrap: balance;
 }
 
 .input-actions {
@@ -1466,11 +1474,43 @@ audio {
 
 .empty-state {
   text-align: center;
-  padding: 56px 24px;
+  padding: 56px 28px;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 100%;
+}
+
+.empty-highlights {
+  margin-top: 18px;
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
   gap: 12px;
+  text-align: left;
+  border-top: 1px solid var(--rule);
+  padding-top: 18px;
+}
+
+.empty-highlight-item {
+  padding: 12px 14px;
+  border: 1px solid var(--rule);
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.empty-highlight-value {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--violet);
+}
+
+.empty-highlight-label {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  margin-top: 2px;
 }
 
 .empty-icon {
@@ -1518,6 +1558,18 @@ audio {
 }
 
 @media (max-width: 639px) {
+  .gm-nav-links {
+    gap: 12px;
+    justify-content: space-between;
+  }
+  .gm-nav-link {
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    gap: 4px;
+  }
+  .empty-highlights {
+    grid-template-columns: 1fr;
+  }
   .gm-hero {
     padding: 36px 16px 52px;
   }

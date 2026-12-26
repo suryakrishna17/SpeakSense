@@ -334,7 +334,7 @@ export default function AudioInput({
           <div className="dropzone-hint">
             {file
               ? `${(file.size / 1024).toFixed(0)} KB · Any language · Normalized to 16 kHz`
-              : "WAV, MP3, M4A, WebM, OGG, FLAC, OPUS (up to 25 MB)"}
+              : "WAV, MP3, M4A, WebM, OGG, FLAC · max 25 MB"}
           </div>
         </div>
 

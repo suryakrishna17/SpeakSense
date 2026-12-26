@@ -366,6 +366,20 @@ export default function App() {
                     <p style={{ fontSize: 13.5, color: "var(--ink-muted)", maxWidth: 460 }}>
                       Select any audio clip (or click <strong>Try Sample</strong>) to analyze pitch stability, true dB shimmer, HNR clarity, SNR signal quality, syllable rate, and all {featureCount} acoustic parameters — then transcribe or translate across 99+ languages.
                     </p>
+                    <div className="empty-highlights">
+                      <div className="empty-highlight-item">
+                        <div className="empty-highlight-value">{featureCount}</div>
+                        <div className="empty-highlight-label">Praat &amp; DSP biomarkers</div>
+                      </div>
+                      <div className="empty-highlight-item">
+                        <div className="empty-highlight-value">99+</div>
+                        <div className="empty-highlight-label">Languages &amp; EN translate</div>
+                      </div>
+                      <div className="empty-highlight-item">
+                        <div className="empty-highlight-value">&lt;1s</div>
+                        <div className="empty-highlight-label">Local DSP extraction</div>
+                      </div>
+                    </div>
                   </div>
                 )}
 
