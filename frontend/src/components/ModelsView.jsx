@@ -79,7 +79,7 @@ export default function ModelsView() {
       </div>
 
       {/* Model Cards */}
-      <div className="card-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))" }}>
+      <div className="card-grid models-grid">
         {models.map(([task, m]) => {
           if (m.skipped) return null;
           const labels = m.labels || [];

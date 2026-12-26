@@ -36,8 +36,8 @@ export default function HistoryView({ history = [], onOpen, onDelete, onClear })
           const badgeClass = typ === "typical" ? "emerald" : typ === "atypical" ? "crimson" : "ochre";
           return (
             <div key={item.id} className="history-row">
-              <div style={{ minWidth: 200 }}>
-                <div style={{ fontWeight: 600, fontSize: 14.5, color: "var(--ink)" }}>{r.filename || "Recording"}</div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 600, fontSize: 14.5, color: "var(--ink)", overflowWrap: "anywhere" }}>{r.filename || "Recording"}</div>
                 <div style={{ fontSize: 12, color: "var(--ink-muted)", marginTop: 2 }} className="mono">
                   {new Date(item.savedAt).toLocaleString()} · F0 {r.key_features?.f0_mean_hz ?? 0} Hz · Jitter {r.key_features?.jitter_local_pct ?? 0}%
                 </div>

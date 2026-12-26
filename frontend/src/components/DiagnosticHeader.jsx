@@ -111,6 +111,17 @@ export default function DiagnosticHeader({
         </div>
       )}
 
+      {/* Perturbation Flag Note (when ML prediction differs from clinical threshold) */}
+      {cls.typicality?.perturbation_flag && (
+        <div className="notice warn" role="status">
+          <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
+          <div>
+            <strong>Clinical threshold note:</strong>{" "}
+            {cls.typicality.perturbation_note || "One or more raw perturbation metrics exceeded literature cutoffs."}
+          </div>
+        </div>
+      )}
+
       {/* Verdict Card */}
       <div className={`panel verdict-card ${typPred}`}>
         <div style={{ display: "flex", alignItems: "flex-start", gap: 14, minWidth: 0, flex: 1 }}>
@@ -137,7 +148,7 @@ export default function DiagnosticHeader({
           </div>
         </div>
 
-        <div className="no-print" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <div className="no-print verdict-actions">
           <button
             type="button"
             className="btn btn-sm"

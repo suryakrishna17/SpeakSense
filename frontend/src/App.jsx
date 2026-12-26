@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertCircle, Waves } from "lucide-react";
 
 import Header from "./components/Header";
@@ -60,6 +60,7 @@ export default function App() {
   const [error, setError] = useState(null);
 
   const [history, setHistory] = useState(() => loadHistory());
+  const resultsRef = useRef(null);
 
   useEffect(() => {
     return () => {
@@ -69,26 +70,22 @@ export default function App() {
 
   useEffect(() => {
     let alive = true;
+    const timeouts = [15000, 30000, 35000];
     const probe = async () => {
-      try {
-        const data = await fetchHealth(15000);
-        if (!alive) return;
-        setApiStatus("online");
-        setCaps(data.capabilities || {});
-        if (data.total_features) setFeatureCount(data.total_features);
-      } catch {
-        if (!alive) return;
-        setApiStatus("waking");
+      for (let i = 0; i < timeouts.length; i++) {
         try {
-          const retry = await fetchHealth(25000);
+          const data = await fetchHealth(timeouts[i]);
           if (!alive) return;
           setApiStatus("online");
-          setCaps(retry.capabilities || {});
-          if (retry.total_features) setFeatureCount(retry.total_features);
+          setCaps(data.capabilities || {});
+          if (data.total_features) setFeatureCount(data.total_features);
+          return;
         } catch {
-          if (alive) setApiStatus("offline");
+          if (!alive) return;
+          setApiStatus("waking");
         }
       }
+      if (alive) setApiStatus("offline");
     };
     probe();
     return () => {
@@ -128,6 +125,9 @@ export default function App() {
       setSubtab("overview");
       setHistory(saveToHistory(data));
       setApiStatus("online");
+      if (window.innerWidth < 1024) {
+        setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+      }
     } catch (err) {
       setError(err.message);
     } finally {
@@ -248,7 +248,7 @@ export default function App() {
                 />
               </div>
 
-              <div className="stack-lg print-full">
+              <div className="stack-lg print-full" ref={resultsRef}>
                 {error && (
                   <div className="notice error fade-up no-print" role="alert">
                     <AlertCircle size={16} style={{ flexShrink: 0, marginTop: 1 }} />

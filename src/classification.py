@@ -82,7 +82,7 @@ def build_ensemble(random_state: int = 42) -> Pipeline:
         min_samples_split=4,
         class_weight="balanced",
         random_state=random_state,
-        n_jobs=-1,
+        n_jobs=1,
     )
     hgb = HistGradientBoostingClassifier(
         max_iter=120,
@@ -108,13 +108,32 @@ def build_ensemble(random_state: int = 42) -> Pipeline:
     ])
 
 
+def _pin_single_threaded(pipeline) -> None:
+    """Prevent pickled estimators (e.g. RF saved with n_jobs=-1) from spawning host-core threads."""
+    try:
+        voting = pipeline.named_steps.get("ensemble")
+        if voting is not None:
+            if hasattr(voting, "n_jobs"):
+                voting.n_jobs = 1
+            for est in getattr(voting, "estimators_", []):
+                if hasattr(est, "n_jobs"):
+                    est.n_jobs = 1
+            for _, est in getattr(voting, "estimators", []):
+                if hasattr(est, "n_jobs"):
+                    est.n_jobs = 1
+    except Exception:
+        pass
+
+
 def load_model_bundle(task_name: str, model_path: str | Path | None = None) -> dict | None:
     path = Path(model_path) if model_path else MODELS_DIR / f"{task_name}_model.pkl"
     if not path.exists():
         return None
     key = str(path.resolve())
     if key not in _MODEL_CACHE:
-        _MODEL_CACHE[key] = joblib.load(path)
+        bundle = joblib.load(path)
+        _pin_single_threaded(bundle.get("model"))
+        _MODEL_CACHE[key] = bundle
     return _MODEL_CACHE[key]
 
 

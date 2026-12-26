@@ -37,12 +37,12 @@ export default function ClinicalChecks({ checks = [] }) {
 
           return (
             <div key={c.key || c.parameter} className="check-row">
-              <div>
+              <div className="check-meta">
                 <div style={{ fontWeight: 600, fontSize: 13.5, color: "var(--ink)" }}>{c.parameter}</div>
                 <div style={{ fontSize: 12, color: "var(--ink-muted)", marginTop: 2 }}>{c.note}</div>
               </div>
 
-              <div className="stack" style={{ gap: 6 }}>
+              <div className="check-track stack" style={{ gap: 6 }}>
                 <div className="range-track-wrap" aria-label={`${c.parameter} range indicator`}>
                   <div
                     className="range-normal-band"
@@ -63,7 +63,7 @@ export default function ClinicalChecks({ checks = [] }) {
                 </div>
               </div>
 
-              <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
+              <div className="check-value-col">
                 <span className="mono" style={{ fontSize: 14.5, fontWeight: 600, color: "var(--ink)" }}>
                   {typeof c.value === "number" ? c.value.toFixed(c.unit === "Hz" ? 1 : 2) : c.value}{" "}
                   <span style={{ fontSize: 11.5, color: "var(--ink-muted)", fontWeight: 400 }}>{c.unit}</span>

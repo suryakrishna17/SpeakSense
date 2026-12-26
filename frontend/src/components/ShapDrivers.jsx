@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -13,6 +13,13 @@ import {
 
 export default function ShapDrivers({ explanation = {} }) {
   const [target, setTarget] = useState("typicality_explanation");
+  const [narrow, setNarrow] = useState(() => (typeof window !== "undefined" ? window.innerWidth < 560 : false));
+
+  useEffect(() => {
+    const onResize = () => setNarrow(window.innerWidth < 560);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
   const block = explanation[target] || {};
   const drivers = block.top_features || [];
@@ -58,14 +65,14 @@ export default function ShapDrivers({ explanation = {} }) {
             {block.method === "shap" ? " via TreeSHAP attribution." : " via Random Forest feature importance."}
           </p>
           <ResponsiveContainer width="100%" height={280}>
-            <BarChart data={chartData} layout="vertical" margin={{ left: 20, right: 20, top: 4, bottom: 4 }}>
+            <BarChart data={chartData} layout="vertical" margin={{ left: narrow ? 4 : 20, right: narrow ? 10 : 20, top: 4, bottom: 4 }}>
               <CartesianGrid stroke="#ece8df" strokeDasharray="3 3" horizontal={false} />
-              <XAxis type="number" tick={{ fill: "#646c76", fontSize: 11 }} axisLine={{ stroke: "#e4dfd5" }} />
+              <XAxis type="number" tick={{ fill: "#646c76", fontSize: 10.5 }} axisLine={{ stroke: "#e4dfd5" }} />
               <YAxis
                 type="category"
                 dataKey="label"
-                width={155}
-                tick={{ fill: "#434b56", fontSize: 11.5 }}
+                width={narrow ? 112 : 155}
+                tick={{ fill: "#434b56", fontSize: narrow ? 10.5 : 11.5 }}
                 axisLine={false}
                 tickLine={false}
               />

@@ -297,7 +297,7 @@ export default function AudioInput({
   };
 
   return (
-    <div className="stack">
+    <div className="audio-input-grid">
       <section className="panel panel-tight stack">
         <div className="eyebrow">
           <Upload size={13} />

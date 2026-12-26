@@ -27,6 +27,19 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+# Pin numerical/ML thread pools to 1 so fractional-vCPU containers (Render Free 0.1 vCPU)
+# never stall or OOM spawning host-node core counts.
+for _env_k in (
+    "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "VECLIB_MAXIMUM_THREADS",
+    "NUMEXPR_NUM_THREADS",
+    "NUMBA_NUM_THREADS",
+    "LOKY_MAX_CPU_COUNT",
+):
+    os.environ.setdefault(_env_k, "1")
+os.environ.setdefault("JOBLIB_MULTIPROCESSING", "0")
 # Ensure Numba (used by librosa) always has a writable cache directory on read-only hosts/containers
 os.environ.setdefault("NUMBA_CACHE_DIR", str(Path(tempfile.gettempdir()) / "speaksense_numba_cache"))
 
@@ -252,12 +265,23 @@ def _run_analysis(raw_path: str, filename: str) -> dict:
     wav_path = None
     try:
         wav_path, y, sr = normalize_to_temp_wav(raw_path)
+        t_norm = time.perf_counter()
         extracted = extract_all_features(wav_path, y=y, sr=sr, include_contours=True)
+        t_feat = time.perf_counter()
         features = extracted["features"]
         recording_quality = extracted["recording_quality"]
         classification = classify_speaker(features)
+        t_cls = time.perf_counter()
         explanation = explain_all(features, classification, recording_quality=recording_quality)
         voice_index = compute_voice_quality_index(features)
+        log.info(
+            "Analysis stages for '%s': norm=%.0fms feat=%.0fms cls=%.0fms explain=%.0fms",
+            filename,
+            (t_norm - t0) * 1000,
+            (t_feat - t_norm) * 1000,
+            (t_cls - t_feat) * 1000,
+            (time.perf_counter() - t_cls) * 1000,
+        )
 
         all_features = {k: features.get(k, 0.0) for k in ALL_FEATURE_NAMES}
         mfccs = [round(float(features.get(f"mfcc_{i}_mean", 0)), 4) for i in range(1, 14)]
@@ -418,7 +442,13 @@ def model_metrics():
     data = load_model_metrics()
     if not data:
         return {"available": False, "message": "No trained model metrics found."}
-    return {"available": True, **data}
+    # Strip host-specific absolute model_path before exposing publicly
+    sanitized_models = {}
+    for task, info in (data.get("models") or {}).items():
+        if isinstance(info, dict):
+            clean = {k: v for k, v in info.items() if k != "model_path"}
+            sanitized_models[task] = clean
+    return {"available": True, **{**data, "models": sanitized_models}}
 
 
 @app.get("/demo/sample")
