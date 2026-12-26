@@ -1,18 +1,25 @@
-import { useEffect, useRef, useState } from "react";
-import { AlertCircle, Waves } from "lucide-react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { AlertCircle, Loader2, Waves } from "lucide-react";
 
 import Header from "./components/Header";
 import AudioInput from "./components/AudioInput";
 import DiagnosticHeader from "./components/DiagnosticHeader";
-import { MfccChart, OverviewCharts } from "./components/AcousticCharts";
 import ClinicalChecks from "./components/ClinicalChecks";
-import ShapDrivers from "./components/ShapDrivers";
 import TranscriptPanel from "./components/TranscriptPanel";
 import FeatureExplorer from "./components/FeatureExplorer";
-import CatalogueView from "./components/CatalogueView";
-import ModelsView from "./components/ModelsView";
-import CompareView from "./components/CompareView";
-import HistoryView from "./components/HistoryView";
+
+// Code-split all chart & secondary views so mobile initial load skips Recharts completely
+const OverviewCharts = lazy(() =>
+  import("./components/AcousticCharts").then((m) => ({ default: m.OverviewCharts }))
+);
+const MfccChart = lazy(() =>
+  import("./components/AcousticCharts").then((m) => ({ default: m.MfccChart }))
+);
+const ShapDrivers = lazy(() => import("./components/ShapDrivers"));
+const CatalogueView = lazy(() => import("./components/CatalogueView"));
+const ModelsView = lazy(() => import("./components/ModelsView"));
+const CompareView = lazy(() => import("./components/CompareView"));
+const HistoryView = lazy(() => import("./components/HistoryView"));
 
 import {
   analyzeAudioFile,
@@ -37,6 +44,15 @@ const SUBTABS = [
   ["mfccs", "MFCC Timbre"],
   ["parameters", "All Parameters"],
 ];
+
+function TabFallback() {
+  return (
+    <div className="panel empty-state" style={{ padding: "36px 20px" }}>
+      <Loader2 size={20} className="spin" color="#646c76" />
+      <span style={{ fontSize: 13, color: "var(--ink-muted)" }}>Loading view…</span>
+    </div>
+  );
+}
 
 export default function App() {
   const [view, setView] = useState("analyze");
@@ -216,7 +232,7 @@ export default function App() {
                     Objective voice diagnostics for every language, presented with clinical clarity.
                   </h1>
                   <p className="hero-subtitle">
-                    Upload or record speech in any language to extract {featureCount} language-agnostic Praat &amp; Librosa acoustic markers, signal quality gating, interactive F0 contours, 99+ language transcription &amp; English translation, and Unicode-ready reports.
+                    Upload or record speech in any language to extract {featureCount} language-agnostic Praat &amp; DSP acoustic markers, signal quality gating, interactive F0 contours, 99+ language transcription &amp; English translation, and Unicode-ready reports.
                   </p>
                 </div>
               </section>
@@ -283,12 +299,24 @@ export default function App() {
                       </div>
 
                       <div style={{ marginTop: 20 }}>
-                        {subtab === "overview" && <OverviewCharts result={result} />}
+                        {subtab === "overview" && (
+                          <Suspense fallback={<TabFallback />}>
+                            <OverviewCharts result={result} />
+                          </Suspense>
+                        )}
                         {subtab === "clinical" && (
                           <ClinicalChecks checks={result.explanation?.clinical?.clinical_checks || []} />
                         )}
-                        {subtab === "drivers" && <ShapDrivers explanation={result.explanation || {}} />}
-                        {subtab === "mfccs" && <MfccChart mfccs={result.mfccs || []} />}
+                        {subtab === "drivers" && (
+                          <Suspense fallback={<TabFallback />}>
+                            <ShapDrivers explanation={result.explanation || {}} />
+                          </Suspense>
+                        )}
+                        {subtab === "mfccs" && (
+                          <Suspense fallback={<TabFallback />}>
+                            <MfccChart mfccs={result.mfccs || []} />
+                          </Suspense>
+                        )}
                         {subtab === "parameters" && (
                           <FeatureExplorer
                             features={result.all_features || result.key_features || {}}
@@ -316,16 +344,30 @@ export default function App() {
           </div>
         )}
 
-        {view === "compare" && <CompareView history={history} />}
-        {view === "models" && <ModelsView />}
-        {view === "catalogue" && <CatalogueView />}
+        {view === "compare" && (
+          <Suspense fallback={<TabFallback />}>
+            <CompareView history={history} />
+          </Suspense>
+        )}
+        {view === "models" && (
+          <Suspense fallback={<TabFallback />}>
+            <ModelsView />
+          </Suspense>
+        )}
+        {view === "catalogue" && (
+          <Suspense fallback={<TabFallback />}>
+            <CatalogueView />
+          </Suspense>
+        )}
         {view === "history" && (
-          <HistoryView
-            history={history}
-            onOpen={handleOpenHistory}
-            onDelete={(id) => setHistory(removeFromHistory(id))}
-            onClear={() => setHistory(clearHistory())}
-          />
+          <Suspense fallback={<TabFallback />}>
+            <HistoryView
+              history={history}
+              onOpen={handleOpenHistory}
+              onDelete={(id) => setHistory(removeFromHistory(id))}
+              onClear={() => setHistory(clearHistory())}
+            />
+          </Suspense>
         )}
       </main>
 

@@ -1,8 +1,8 @@
-# Core API dependencies — tuned for Render Free (512 MB RAM)
+# Ultra-lean production API dependencies (Render Free 512 MB RAM, 0.1 vCPU)
+# ZERO librosa / numba / llvmlite — pure NumPy + SciPy + Praat C++ DSP!
 # Heavy optional local ML/ASR/diarization deps live in requirements-ml.txt
 
 # Audio & Acoustic DSP
-librosa>=0.11.0
 soundfile>=0.13.0
 imageio-ffmpeg>=0.5.1
 praat-parselmouth>=0.4.5

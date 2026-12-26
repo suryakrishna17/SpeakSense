@@ -1,5 +1,5 @@
 {
-  "trained_at": "2026-12-24T08:35:22.486111+00:00",
+  "trained_at": "2026-12-26T14:45:55.323540+00:00",
   "total_features": 86,
   "stack": "RandomForest + HistGradientBoosting + RBF-SVM (pure scikit-learn soft voting)",
   "cv_policy": "Speaker-disjoint StratifiedGroupKFold (zero speaker leakage)",
@@ -24,7 +24,7 @@
     "age_classification": {
       "task": "age_classification",
       "model_path": "C:\\Users\\surya\\.gemini\\antigravity\\scratch\\SpeakSense\\models\\age_classification_model.pkl",
-      "model_size_kb": 269.6,
+      "model_size_kb": 274.3,
       "cv_strategy": "StratifiedGroupKFold (5-fold speaker-disjoint)",
       "architecture": "RandomForest + HistGradientBoosting + RBF-SVM (soft voting)",
       "samples": 475,
@@ -33,15 +33,15 @@
         "adult": 259,
         "child": 216
       },
-      "accuracy": 0.9726,
-      "balanced_accuracy": 0.9718,
-      "f1_weighted": 0.9726,
-      "f1_macro": 0.9724,
-      "roc_auc": 0.9974,
+      "accuracy": 0.9663,
+      "balanced_accuracy": 0.966,
+      "f1_weighted": 0.9663,
+      "f1_macro": 0.966,
+      "roc_auc": 0.9965,
       "confusion_matrix": [
         [
-          254,
-          5
+          251,
+          8
         ],
         [
           8,
@@ -57,7 +57,7 @@
     "gender_classification": {
       "task": "gender_classification",
       "model_path": "C:\\Users\\surya\\.gemini\\antigravity\\scratch\\SpeakSense\\models\\gender_classification_model.pkl",
-      "model_size_kb": 330.3,
+      "model_size_kb": 332.9,
       "cv_strategy": "StratifiedGroupKFold (5-fold speaker-disjoint)",
       "architecture": "RandomForest + HistGradientBoosting + RBF-SVM (soft voting)",
       "samples": 591,
@@ -66,19 +66,19 @@
         "female": 296,
         "male": 295
       },
-      "accuracy": 0.934,
-      "balanced_accuracy": 0.934,
-      "f1_weighted": 0.934,
-      "f1_macro": 0.934,
-      "roc_auc": 0.9759,
+      "accuracy": 0.9255,
+      "balanced_accuracy": 0.9255,
+      "f1_weighted": 0.9255,
+      "f1_macro": 0.9255,
+      "roc_auc": 0.9753,
       "confusion_matrix": [
         [
-          284,
-          12
+          277,
+          19
         ],
         [
-          27,
-          268
+          25,
+          270
         ]
       ],
       "labels": [
@@ -90,7 +90,7 @@
     "typicality_classification": {
       "task": "typicality_classification",
       "model_path": "C:\\Users\\surya\\.gemini\\antigravity\\scratch\\SpeakSense\\models\\typicality_classification_model.pkl",
-      "model_size_kb": 383.5,
+      "model_size_kb": 383.4,
       "cv_strategy": "StratifiedGroupKFold (5-fold speaker-disjoint)",
       "architecture": "RandomForest + HistGradientBoosting + RBF-SVM (soft voting)",
       "samples": 399,
@@ -99,15 +99,15 @@
         "atypical": 199,
         "typical": 200
       },
-      "accuracy": 0.604,
-      "balanced_accuracy": 0.6037,
-      "f1_weighted": 0.599,
-      "f1_macro": 0.5989,
-      "roc_auc": 0.6302,
+      "accuracy": 0.609,
+      "balanced_accuracy": 0.6088,
+      "f1_weighted": 0.6045,
+      "f1_macro": 0.6044,
+      "roc_auc": 0.6305,
       "confusion_matrix": [
         [
-          98,
-          101
+          100,
+          99
         ],
         [
           57,
@@ -121,5 +121,5 @@
       "dataset": "TORGO Clinical Dysarthria Database (birgermoell/dysarthria, 15 speakers)"
     }
   },
-  "elapsed_sec": 63.5
+  "elapsed_sec": 112.5
 }

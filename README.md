@@ -153,9 +153,9 @@ Three pure `scikit-learn` soft-voting ensembles (`RandomForestClassifier` + `His
 
 | Model | Dataset Source | Samples | Speakers | Balanced Acc | Weighted F1 | ROC-AUC | Size |
 |---|---|---:|---:|---:|---:|---:|---:|
-| **`age_classification`** *(Adult vs Child)* | SpeechOcean762 (ages 6–13) vs RAVDESS + healthy TORGO | 475 | 85 | **97.2%** | **97.3%** | **0.9974** | 269.6 KB |
-| **`gender_classification`** *(Male vs Female)* | RAVDESS (24 actors) + TORGO (15 speakers) | 591 | 39 | **93.4%** | **93.4%** | **0.9759** | 330.3 KB |
-| **`typicality_classification`** *(Dysarthria vs Healthy)* | TORGO Clinical Subset (`birgermoell/dysarthria`) | 399 | 15 | 60.4% | 59.9% | 0.6302 | 383.5 KB |
+| **`age_classification`** *(Adult vs Child)* | SpeechOcean762 (ages 6–13) vs RAVDESS + healthy TORGO | 475 | 85 | **96.6%** | **96.6%** | **0.9965** | 274.3 KB |
+| **`gender_classification`** *(Male vs Female)* | RAVDESS (24 actors) + TORGO (15 speakers) | 591 | 39 | **92.5%** | **92.5%** | **0.9753** | 332.9 KB |
+| **`typicality_classification`** *(Dysarthria vs Healthy)* | TORGO Clinical Subset (`birgermoell/dysarthria`) | 399 | 15 | 60.9% | 60.5% | 0.6305 | 383.4 KB |
 
 > **Honest Limitations:** Speaker-disjoint ablation on TORGO (15 speakers, short isolated clips) revealed raw MFCCs/spectral features overfit speaker/mic identity (`AUC 0.497`), so `typicality_classification` uses universal timing & voicing features (`voiced_fraction`, pause duration/count, pause rate → `AUC 0.630`). Treat dysarthria scores as an exploratory screening signal, not a clinical diagnosis. For `age_classification`, child samples come from SpeechOcean762 read speech while adult samples come from RAVDESS/TORGO (mild domain shift caveat).
 
@@ -268,7 +268,7 @@ Every push and pull request runs GitHub Actions ([`.github/workflows/ci.yml`](.g
 |---|---|---|
 | Acoustic features extracted & returned | 11 shown of ~71 | **86 extracted, returned, searchable & CSV-exportable** |
 | Shimmer measurement | Dimensionless ratio mislabeled as dB (`0.065`) | **True Praat `local_dB` (`0.69 dB` on `sample.wav`)** |
-| Local `/analyze` latency (30s WAV) | ~43.7 s (`librosa.pyin` cold) | **2.37 s (`Praat C++ autocorrelation` + `soundfile` fast path)** |
+| Local `/analyze` latency (30s WAV) | ~43.7 s (`librosa.pyin` cold) | **< 0.5 s (`Praat C++` + pure NumPy/SciPy DSP — zero `librosa`/`numba`)** |
 | Language support | Kannada-focused local Whisper | **99+ languages (`auto`) + English translation + RTL** |
 | Render Free (512 MB RAM) deploy | OOM / build failure (PyTorch/Whisper) | **Live & lean (`requirements.txt` split + Groq Whisper)** |
 | PDF & data exports | Disk-leaking ReportLab PDF | **In-memory PDF + Unicode Print PDF + JSON/CSV/TXT/SRT/VTT** |

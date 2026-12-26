@@ -35,13 +35,10 @@ for _env_k in (
     "MKL_NUM_THREADS",
     "VECLIB_MAXIMUM_THREADS",
     "NUMEXPR_NUM_THREADS",
-    "NUMBA_NUM_THREADS",
     "LOKY_MAX_CPU_COUNT",
 ):
     os.environ.setdefault(_env_k, "1")
 os.environ.setdefault("JOBLIB_MULTIPROCESSING", "0")
-# Ensure Numba (used by librosa) always has a writable cache directory on read-only hosts/containers
-os.environ.setdefault("NUMBA_CACHE_DIR", str(Path(tempfile.gettempdir()) / "speaksense_numba_cache"))
 
 SRC_DIR = Path(__file__).resolve().parent
 ROOT_DIR = SRC_DIR.parent

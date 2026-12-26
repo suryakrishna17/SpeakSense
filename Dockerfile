@@ -2,7 +2,11 @@ FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    NUMBA_CACHE_DIR=/tmp/speaksense_numba_cache
+    OMP_NUM_THREADS=1 \
+    OPENBLAS_NUM_THREADS=1 \
+    MKL_NUM_THREADS=1 \
+    LOKY_MAX_CPU_COUNT=1 \
+    JOBLIB_MULTIPROCESSING=0
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
@@ -19,7 +23,7 @@ COPY src ./src
 COPY models ./models
 COPY sample.wav ./sample.wav
 
-RUN useradd --create-home appuser && chown -R appuser:appuser /app /tmp/speaksense_numba_cache
+RUN useradd --create-home appuser && chown -R appuser:appuser /app
 USER appuser
 
 EXPOSE 8000
