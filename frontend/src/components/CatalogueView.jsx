@@ -37,16 +37,6 @@ export default function CatalogueView() {
 
   return (
     <div className="stack-lg fade-up">
-      <div className="hero-intro" style={{ marginBottom: 0 }}>
-        <div>
-          <div className="hero-eyebrow">Reference Documentation</div>
-          <h1 className="hero-title">{data.total_features} Acoustic Parameters</h1>
-          <p className="hero-subtitle">
-            Every recording uploaded to SpeakSense is normalized to mono 16 kHz PCM-16 WAV and measured across nine acoustic families using Praat (Parselmouth) and Librosa.
-          </p>
-        </div>
-      </div>
-
       <div className="card-grid">
         {categories.map(([name, info]) => (
           <article key={name} className="panel panel-tight" style={{ display: "flex", flexDirection: "column", gap: 10 }}>

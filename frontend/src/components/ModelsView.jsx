@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BrainCircuit, Database, Loader2, ShieldCheck } from "lucide-react";
+import { BrainCircuit, Database, Loader2 } from "lucide-react";
 import { fetchModelMetrics } from "../lib/api";
 
 const TASK_TITLES = {
@@ -62,22 +62,6 @@ export default function ModelsView() {
 
   return (
     <div className="stack-lg fade-up">
-      <div className="hero-intro" style={{ marginBottom: 0 }}>
-        <div>
-          <div className="hero-eyebrow">Model Card &amp; Validation</div>
-          <h1 className="hero-title">Speaker-Disjoint Benchmarks</h1>
-          <p className="hero-subtitle">
-            {data.stack}. Evaluated via <strong>{data.cv_policy}</strong> so no speaker ever appears in both training and validation folds.
-          </p>
-        </div>
-        {data.trained_at && (
-          <span className="pill-badge mono">
-            <ShieldCheck size={12} />
-            <span>Trained {new Date(data.trained_at).toLocaleDateString()}</span>
-          </span>
-        )}
-      </div>
-
       {/* Model Cards */}
       <div className="card-grid models-grid">
         {models.map(([task, m]) => {

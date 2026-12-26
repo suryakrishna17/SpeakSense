@@ -85,16 +85,6 @@ export default function CompareView({ history = [] }) {
 
   return (
     <div className="stack-lg fade-up">
-      <div className="hero-intro" style={{ marginBottom: 0 }}>
-        <div>
-          <div className="hero-eyebrow">Side-by-Side Comparison</div>
-          <h1 className="hero-title">Track Acoustic Shifts</h1>
-          <p className="hero-subtitle">
-            Compare baseline vs. follow-up recordings across core perturbation, prosody, and formant markers.
-          </p>
-        </div>
-      </div>
-
       <div className="charts-two-col">
         <div className="panel panel-tight">
           <div className="eyebrow" style={{ color: "#0f766e", marginBottom: 8 }}>Sample A (Teal)</div>

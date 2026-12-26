@@ -3,6 +3,7 @@ import { AlertCircle, Loader2, Waves } from "lucide-react";
 
 import Header from "./components/Header";
 import HeroGlass from "./components/HeroGlass";
+import PageBand from "./components/PageBand";
 import AudioInput from "./components/AudioInput";
 import DiagnosticHeader from "./components/DiagnosticHeader";
 import ClinicalChecks from "./components/ClinicalChecks";
@@ -82,6 +83,11 @@ export default function App() {
 
   const scrollToWorkbench = () => {
     workbenchRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const handleNavigate = (nextView) => {
+    setView(nextView);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   useEffect(() => {
@@ -213,13 +219,73 @@ export default function App() {
     setTranscript(null);
     setSubtab("overview");
     setError(null);
-    setView("analyze");
+    handleNavigate("analyze");
   };
 
   const handleLoadDemoAndScroll = async () => {
     await handleLoadDemo();
     scrollToWorkbench();
   };
+
+  const TAB_BANDS = {
+    analyze: result
+      ? {
+          eyebrow: "Active Screening Report",
+          title: result.filename || "Voice Analysis",
+          subtitle: `${result.model_mode === "ensemble_ml" ? "Pure scikit-learn ensemble (RF + HGB + SVM)" : "Clinical threshold heuristic"} · Signal quality: ${(result.recording_quality?.grade || "n/a").toUpperCase()}`,
+          meta: `${result.total_features_extracted || featureCount} features · ${result.processing_ms ?? 0} ms`,
+          action: (
+            <button
+              type="button"
+              className="gm-band-btn"
+              onClick={() => {
+                setResult(null);
+                setTranscript(null);
+                setError(null);
+              }}
+            >
+              New Screening
+            </button>
+          ),
+        }
+      : null,
+    compare: {
+      eyebrow: "Side-by-Side Acoustic Tracking",
+      title: "Compare Recordings",
+      subtitle: "Overlay vocal balance radar profiles and inspect exact numeric deltas between any two saved screenings.",
+      meta: `${history.length} saved sample${history.length === 1 ? "" : "s"}`,
+    },
+    models: {
+      eyebrow: "Model Card & Speaker-Disjoint Validation",
+      title: "Trained Ensembles",
+      subtitle: "Pure scikit-learn soft-voting pipelines evaluated with strict 5-fold StratifiedGroupKFold (zero speaker leakage).",
+      meta: "3 ensembles · 990 KB",
+    },
+    catalogue: {
+      eyebrow: "Acoustic Reference Documentation",
+      title: `${featureCount} Biomarkers`,
+      subtitle: "Nine language-agnostic vocal-tract & perturbation families extracted via Praat C++ and pure NumPy/SciPy DSP.",
+      meta: "50–500 Hz · 16 kHz mono",
+    },
+    history: {
+      eyebrow: "Private Browser Archive",
+      title: "Screening History",
+      subtitle: "Recent analyses stay locally inside your browser storage — never persisted to a third-party database.",
+      meta: `${history.length} / 10 stored`,
+      action:
+        history.length > 0 ? (
+          <button
+            type="button"
+            className="gm-band-btn"
+            onClick={() => setHistory(clearHistory())}
+          >
+            Clear All
+          </button>
+        ) : null,
+    },
+  };
+
+  const activeBand = TAB_BANDS[view];
 
   return (
     <div className="gm-app">
@@ -229,14 +295,14 @@ export default function App() {
       <div className="no-print">
         <Header
           view={view}
-          onNavigate={setView}
+          onNavigate={handleNavigate}
           apiStatus={apiStatus}
           historyCount={history.length}
-          darkSurface={view === "analyze" && !result}
+          darkSurface
         />
       </div>
 
-      {/* ACT 1: Dramatic Dark Glassmorphism Hero (shown on main analyze landing) */}
+      {/* Seamless dark obsidian acoustic header band across EVERY tab */}
       {view === "analyze" && !result && (
         <div className="no-print">
           <HeroGlass
@@ -246,6 +312,15 @@ export default function App() {
             onTrySample={handleLoadDemoAndScroll}
           />
         </div>
+      )}
+      {activeBand && (
+        <PageBand
+          eyebrow={activeBand.eyebrow}
+          title={activeBand.title}
+          subtitle={activeBand.subtitle}
+          meta={activeBand.meta}
+          action={activeBand.action}
+        />
       )}
 
       {/* ACT 2: Cool Mist-Slate Clinical Workbench (#EEF3F5 + aqua bloom + #0F766E clinical teal) */}
@@ -410,7 +485,6 @@ export default function App() {
               history={history}
               onOpen={handleOpenHistory}
               onDelete={(id) => setHistory(removeFromHistory(id))}
-              onClear={() => setHistory(clearHistory())}
             />
           </Suspense>
         )}
