@@ -7,11 +7,11 @@ const STATUS_LABEL = {
 };
 
 const NAV_ITEMS = [
-  { id: "analyze", label: "Analyze", color: "#F88CD4", icon: Activity },
-  { id: "compare", label: "Compare", color: "#DEF141", icon: GitCompareArrows },
-  { id: "models", label: "Models", color: "#5C31FF", icon: BrainCircuit },
-  { id: "catalogue", label: "Parameters", color: "#F88CD4", icon: BookOpen },
-  { id: "history", label: "History", color: "#DEF141", icon: History },
+  { id: "analyze", label: "Analyze", color: "#2DD4BF", icon: Activity },
+  { id: "compare", label: "Compare", color: "#38BDF8", icon: GitCompareArrows },
+  { id: "models", label: "Models", color: "#14B8A6", icon: BrainCircuit },
+  { id: "catalogue", label: "Parameters", color: "#0EA5E9", icon: BookOpen },
+  { id: "history", label: "History", color: "#5EEAD4", icon: History },
 ];
 
 export default function Header({ view, onNavigate, apiStatus, historyCount, darkSurface = false }) {
@@ -20,7 +20,7 @@ export default function Header({ view, onNavigate, apiStatus, historyCount, dark
       <div className="gm-nav-inner">
         <div className="gm-nav-top">
           <button type="button" className="gm-wordmark" onClick={() => onNavigate("analyze")}>
-            SPEAK<span className="gm-wordmark-dot">.</span>SENSE
+            SPEAK<span className="gm-wordmark-dot">·</span>SENSE
           </button>
 
           <div className="api-status api-status-mobile" role="status" aria-live="polite">

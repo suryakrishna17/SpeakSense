@@ -1,6 +1,6 @@
 <div align="center">
 
-  [![Typing SVG](https://readme-typing-svg.demolab.com?font=DM+Sans&weight=800&size=28&pause=1000&color=1E40AF&center=true&vCenter=true&width=860&lines=SpeakSense+%E2%80%94+Universal+Speech+Diagnostic+Engine;86+Language-Agnostic+Acoustic+Features+%26+Quality+Gating;99%2B+Language+Whisper+ASR+%26+Instant+English+Translation;FastAPI+%E2%80%A2+Praat+C%2B%2B+%E2%80%A2+Groq+Whisper+%E2%80%A2+React+19)](https://git.io/typing-svg)
+  [![Typing SVG](https://readme-typing-svg.demolab.com?font=Fahkwang&weight=700&size=27&pause=1000&color=0F766E&center=true&vCenter=true&width=860&lines=SpeakSense+%E2%80%94+Universal+Speech+Diagnostic+Engine;86+Language-Agnostic+Acoustic+Features+%26+Quality+Gating;99%2B+Language+Whisper+ASR+%26+Instant+English+Translation;FastAPI+%E2%80%A2+Praat+C%2B%2B+%E2%80%A2+Groq+Whisper+%E2%80%A2+React+19)](https://git.io/typing-svg)
 
   <br>
 

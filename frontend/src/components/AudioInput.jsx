@@ -277,7 +277,7 @@ export default function AudioInput({
       for (let i = 0; i < bars; i++) {
         const pct = data[i] / 255;
         const bh = Math.max(2, pct * (h - 4));
-        ctx2d.fillStyle = pct > 0.55 ? "#5c31ff" : "#3f3f4a";
+        ctx2d.fillStyle = pct > 0.55 ? "#0f766e" : "#475569";
         ctx2d.globalAlpha = 0.25 + pct * 0.75;
         ctx2d.beginPath();
         ctx2d.roundRect(i * (barW + gap), h - bh, barW, bh, 2);
@@ -326,7 +326,7 @@ export default function AudioInput({
             onChange={(e) => e.target.files?.[0] && onSelectFile(e.target.files[0])}
           />
           <div className="dropzone-icon">
-            {file ? <FileAudio2 size={20} color="#5c31ff" /> : <Upload size={18} />}
+            {file ? <FileAudio2 size={20} color="#0f766e" /> : <Upload size={18} />}
           </div>
           <div className="dropzone-title">
             {file ? file.name : "Drop audio file or click to browse"}
@@ -450,7 +450,7 @@ export default function AudioInput({
               disabled={!file || transcribing || translating || transcriptionEnabled === false}
               onClick={onTranscribe}
             >
-              {transcribing ? <Loader2 size={14} className="spin" /> : <Sparkles size={14} color="#5c31ff" />}
+              {transcribing ? <Loader2 size={14} className="spin" /> : <Sparkles size={14} color="#0f766e" />}
               <span>Transcribe</span>
             </button>
 

@@ -22,15 +22,15 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-# Warm Editorial Light palette (mirrors frontend design system)
-C_BG_WARM = colors.HexColor("#F7F5F0")
-C_INK = colors.HexColor("#1A1D21")
-C_INK_DIM = colors.HexColor("#4B5563")
-C_MUTED = colors.HexColor("#6B7280")
-C_RULE = colors.HexColor("#D6CFC2")
-C_COBALT = colors.HexColor("#1E40AF")
+# Clinical Acoustics & Harmonic Glass palette (mirrors frontend design system)
+C_BG_WARM = colors.HexColor("#EEF3F5")
+C_INK = colors.HexColor("#0F172A")
+C_INK_DIM = colors.HexColor("#334155")
+C_MUTED = colors.HexColor("#526171")
+C_RULE = colors.HexColor("#CBD5E1")
+C_COBALT = colors.HexColor("#0F766E")
 C_EMERALD = colors.HexColor("#047857")
-C_CRIMSON = colors.HexColor("#B91C1C")
+C_CRIMSON = colors.HexColor("#BE123C")
 C_OCHRE = colors.HexColor("#B45309")
 C_WHITE = colors.white
 

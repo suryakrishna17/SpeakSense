@@ -1,11 +1,17 @@
 import { useRef, useState } from "react";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Mic } from "lucide-react";
 
-const WAVE_HEIGHTS = [24, 46, 72, 38, 86, 60, 100, 52, 78, 34, 68, 92, 48, 62, 30, 54];
+const WAVE_BARS = [
+  { h: 22, d: 0.0 }, { h: 42, d: 0.12 }, { h: 68, d: 0.24 }, { h: 36, d: 0.36 },
+  { h: 88, d: 0.48 }, { h: 60, d: 0.6 }, { h: 100, d: 0.72 }, { h: 52, d: 0.84 },
+  { h: 78, d: 0.96 }, { h: 38, d: 0.3 }, { h: 70, d: 0.42 }, { h: 92, d: 0.54 },
+  { h: 46, d: 0.66 }, { h: 64, d: 0.18 }, { h: 32, d: 0.4 }, { h: 54, d: 0.26 },
+  { h: 74, d: 0.58 }, { h: 28, d: 0.76 },
+];
 
 export default function HeroGlass({ featureCount = 86, apiStatus, onStart, onTrySample }) {
   const cardWrapRef = useRef(null);
-  const [tilt, setTilt] = useState({ rx: 14, ry: -10, shine: 32, active: false });
+  const [tilt, setTilt] = useState({ rx: 10, ry: -8, shine: 35, active: false });
 
   const handleMove = (e) => {
     const el = cardWrapRef.current;
@@ -14,42 +20,47 @@ export default function HeroGlass({ featureCount = 86, apiStatus, onStart, onTry
     const px = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     const py = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
     setTilt({
-      rx: (0.5 - py) * 26,
-      ry: (px - 0.5) * 30,
+      rx: (0.5 - py) * 20,
+      ry: (px - 0.5) * 24,
       shine: px * 100,
       active: true,
     });
   };
 
   const handleLeave = () => {
-    setTilt({ rx: 14, ry: -10, shine: 32, active: false });
+    setTilt({ rx: 10, ry: -8, shine: 35, active: false });
   };
 
   return (
-    <section className="gm-hero" aria-label="SpeakSense Hero">
+    <section className="gm-hero" aria-label="SpeakSense Voice Lab Hero">
       <div className="gm-hero-glow gm-hero-glow-main" aria-hidden="true" />
       <div className="gm-hero-glow gm-hero-glow-left" aria-hidden="true" />
 
       <div className="gm-hero-inner">
-        {/* Left: Editorial uppercase Fahkwang stack */}
         <div className="gm-hero-copy">
+          <div className="gm-hero-kicker mono">
+            <span className="gm-kicker-dot" />
+            <span>BIOACOUSTIC SCREENING &amp; MULTILINGUAL SPEECH AI</span>
+          </div>
+
           <h1 className="gm-hero-title">
             <span className="gm-title-row">
-              <svg className="gm-sparkle" viewBox="0 0 40 40" fill="none" aria-hidden="true">
-                <path
-                  d="M20 2C21.5 13 27 18.5 38 20C27 21.5 21.5 27 20 38C18.5 27 13 21.5 2 20C13 18.5 18.5 13 20 2Z"
-                  fill="#DEF141"
-                />
+              <svg className="gm-wave-mark" viewBox="0 0 36 28" fill="none" aria-hidden="true">
+                <rect x="2" y="10" width="3.5" height="8" rx="1.75" fill="#2DD4BF" />
+                <rect x="9" y="5" width="3.5" height="18" rx="1.75" fill="#2DD4BF" />
+                <rect x="16" y="1" width="3.5" height="26" rx="1.75" fill="#38BDF8" />
+                <rect x="23" y="6" width="3.5" height="16" rx="1.75" fill="#2DD4BF" />
+                <rect x="30" y="10" width="3.5" height="8" rx="1.75" fill="#5EEAD4" />
               </svg>
               <span>SPEAKSENSE</span>
             </span>
-            <span className="gm-title-row">ACOUSTIC</span>
-            <span className="gm-title-row">DIAGNOSTICS</span>
+            <span className="gm-title-row">CLINICAL</span>
+            <span className="gm-title-row">VOICE LAB</span>
           </h1>
 
           <p className="gm-hero-sub">
-            Language-agnostic clinical voice screening with {featureCount} Praat &amp; DSP biomarkers,
-            live signal quality gating, and 99+ language Whisper intelligence.
+            Precision vocal-tract analysis across every spoken language. Extract {featureCount} Praat &amp; DSP
+            biomarkers, verify microphone signal quality, and transcribe or translate 99+ languages in one studio.
           </p>
 
           <div className="gm-hero-ctas">
@@ -61,12 +72,12 @@ export default function HeroGlass({ featureCount = 86, apiStatus, onStart, onTry
             </button>
 
             <button type="button" className="gm-ghost-link" onClick={onTrySample}>
-              Try 30s Demo Sample
+              Load 30s Demo Sample
             </button>
           </div>
         </div>
 
-        {/* Right: Floating iridescent liquid-chrome orb + 3D-tilting frosted glass diagnostic card */}
+        {/* Right: Floating 3D Acoustic Glass Wave Sculpture + Interactive Frosted Voice Telemetry Panel */}
         <div
           className="gm-hero-stage"
           ref={cardWrapRef}
@@ -74,7 +85,7 @@ export default function HeroGlass({ featureCount = 86, apiStatus, onStart, onTry
           onMouseLeave={handleLeave}
         >
           <img
-            src="/hero-orb.jpg"
+            src="/hero-wave.jpg"
             alt=""
             className="gm-hero-orb"
             aria-hidden="true"
@@ -84,43 +95,55 @@ export default function HeroGlass({ featureCount = 86, apiStatus, onStart, onTry
           <div
             className={`gm-glass-card ${tilt.active ? "is-tilting" : ""}`}
             style={{
-              transform: `perspective(1100px) rotateX(${tilt.rx.toFixed(1)}deg) rotateY(${tilt.ry.toFixed(1)}deg) rotateZ(-6deg)`,
+              transform: `perspective(1100px) rotateX(${tilt.rx.toFixed(1)}deg) rotateY(${tilt.ry.toFixed(1)}deg) rotateZ(-3deg)`,
             }}
           >
             <div
               className="gm-glass-shine"
               style={{
-                background: `linear-gradient(112deg, transparent ${tilt.shine - 28}%, rgba(255,255,255,0.28) ${tilt.shine}%, transparent ${tilt.shine + 26}%)`,
+                background: `linear-gradient(112deg, transparent ${tilt.shine - 28}%, rgba(255,255,255,0.22) ${tilt.shine}%, transparent ${tilt.shine + 26}%)`,
               }}
               aria-hidden="true"
             />
 
             <div className="gm-card-top">
-              <span className="gm-card-brand">SPEAKSENSE</span>
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path
-                  d="M12 1v22M1 12h22M12 6.5c1.5 3 2.5 4 5.5 5.5-3 1.5-4 2.5-5.5 5.5-1.5-3-2.5-4-5.5-5.5 3-1.5 4-2.5 5.5-5.5Z"
-                  stroke="rgba(255,255,255,0.72)"
-                  strokeWidth="1.15"
-                />
-              </svg>
+              <div className="gm-card-brand-wrap">
+                <span className="gm-live-dot" />
+                <span className="gm-card-brand">VOICE TELEMETRY</span>
+              </div>
+              <span className="gm-card-status mono">
+                {apiStatus === "online" ? "ENGINE READY" : "STANDBY"}
+              </span>
             </div>
 
             <div className="gm-card-wave" aria-hidden="true">
-              {WAVE_HEIGHTS.map((h, i) => (
-                <span key={i} style={{ height: `${h}%` }} />
+              {WAVE_BARS.map((bar, i) => (
+                <span
+                  key={i}
+                  style={{
+                    height: `${bar.h}%`,
+                    animationDelay: `${bar.d}s`,
+                  }}
+                />
               ))}
             </div>
 
-            <div className="gm-card-bottom">
-              <div className="gm-card-serial mono">
-                {String(featureCount).padStart(2, "0")} FEAT &nbsp; 99+ LANG &nbsp; {apiStatus === "online" ? "LIVE" : "INIT"}
+            <div className="gm-card-metrics mono">
+              <div>
+                <span className="gm-cm-label">FEATURES</span>
+                <span className="gm-cm-val">{featureCount}</span>
               </div>
-              {/* Crisp wireframe acoustic chip mark */}
-              <svg className="gm-chip" width="38" height="28" viewBox="0 0 38 28" fill="none" aria-hidden="true">
-                <rect x="1" y="1" width="36" height="26" rx="5" stroke="rgba(255,255,255,0.62)" strokeWidth="1.2" />
-                <path d="M1 10h11M1 18h11M26 10h11M26 18h11M12 1v26M26 1v26M12 14h14" stroke="rgba(255,255,255,0.45)" strokeWidth="1.1" />
-              </svg>
+              <div>
+                <span className="gm-cm-label">PITCH BAND</span>
+                <span className="gm-cm-val">50–500 Hz</span>
+              </div>
+              <div>
+                <span className="gm-cm-label">LANGUAGES</span>
+                <span className="gm-cm-val">99+</span>
+              </div>
+              <div className="gm-cm-mic" aria-hidden="true">
+                <Mic size={16} strokeWidth={2} />
+              </div>
             </div>
           </div>
         </div>

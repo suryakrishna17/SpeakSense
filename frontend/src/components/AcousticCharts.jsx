@@ -101,7 +101,7 @@ export function OverviewCharts({ result }) {
                 <XAxis dataKey="t" tick={{ fill: "#646c76", fontSize: 10 }} interval="preserveStartEnd" minTickGap={40} axisLine={{ stroke: "#e4dfd5" }} tickLine={false} />
                 <YAxis domain={[50, 450]} tick={{ fill: "#646c76", fontSize: 10 }} axisLine={false} tickLine={false} />
                 <Tooltip content={<EditorialTooltip unit="Hz" />} />
-                <Line type="monotone" dataKey="f0" stroke="#5c31ff" strokeWidth={2.2} dot={false} connectNulls={false} isAnimationActive={false} />
+                <Line type="monotone" dataKey="f0" stroke="#0f766e" strokeWidth={2.2} dot={false} connectNulls={false} isAnimationActive={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -138,8 +138,8 @@ export function OverviewCharts({ result }) {
               <PolarAngleAxis dataKey="metric" tick={{ fill: "#434b56", fontSize: 10.5, fontWeight: 500 }} />
               <Radar
                 dataKey="score"
-                stroke="#5c31ff"
-                fill="#5c31ff"
+                stroke="#0f766e"
+                fill="#0f766e"
                 fillOpacity={0.16}
                 strokeWidth={2}
               />
@@ -191,7 +191,7 @@ export function MfccChart({ mfccs = [] }) {
           <ReferenceLine y={0} stroke="#cfc8ba" />
           <Bar dataKey="value" radius={[4, 4, 0, 0]}>
             {data.map((entry, idx) => (
-              <Cell key={idx} fill={entry.value >= 0 ? "#5c31ff" : "#3f3f4a"} fillOpacity={0.86} />
+              <Cell key={idx} fill={entry.value >= 0 ? "#0f766e" : "#475569"} fillOpacity={0.88} />
             ))}
           </Bar>
         </BarChart>

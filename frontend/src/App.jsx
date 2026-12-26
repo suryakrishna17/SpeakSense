@@ -248,7 +248,7 @@ export default function App() {
         </div>
       )}
 
-      {/* ACT 2: Crisp Light Editorial Workbench (#EEEDF2 + lavender bloom + #5C31FF + #DEF141) */}
+      {/* ACT 2: Cool Mist-Slate Clinical Workbench (#EEF3F5 + aqua bloom + #0F766E clinical teal) */}
       <div className="gm-workbench" ref={workbenchRef}>
         <div className="shell">
           <main>

@@ -87,7 +87,7 @@ export default function ShapDrivers({ explanation = {} }) {
               <ReferenceLine x={0} stroke="#cfc8ba" />
               <Bar dataKey="value" radius={[0, 4, 4, 0]}>
                 {chartData.map((d, i) => (
-                  <Cell key={i} fill={d.value >= 0 ? "#5c31ff" : "#3f3f4a"} fillOpacity={0.85} />
+                  <Cell key={i} fill={d.value >= 0 ? "#0f766e" : "#475569"} fillOpacity={0.86} />
                 ))}
               </Bar>
             </BarChart>

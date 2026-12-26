@@ -97,7 +97,7 @@ export default function CompareView({ history = [] }) {
 
       <div className="charts-two-col">
         <div className="panel panel-tight">
-          <div className="eyebrow" style={{ color: "#5c31ff", marginBottom: 8 }}>Sample A (Violet)</div>
+          <div className="eyebrow" style={{ color: "#0f766e", marginBottom: 8 }}>Sample A (Teal)</div>
           <select className="select-input" style={{ width: "100%" }} value={entryA.id} onChange={(e) => setIdA(e.target.value)}>
             {history.map((h) => (
               <option key={h.id} value={h.id}>{optionLabel(h)}</option>
@@ -105,7 +105,7 @@ export default function CompareView({ history = [] }) {
           </select>
         </div>
         <div className="panel panel-tight">
-          <div className="eyebrow" style={{ color: "#047857", marginBottom: 8 }}>Sample B (Emerald)</div>
+          <div className="eyebrow" style={{ color: "#0284c7", marginBottom: 8 }}>Sample B (Sky)</div>
           <select className="select-input" style={{ width: "100%" }} value={entryB.id} onChange={(e) => setIdB(e.target.value)}>
             {history.map((h) => (
               <option key={h.id} value={h.id}>{optionLabel(h)}</option>
@@ -123,8 +123,8 @@ export default function CompareView({ history = [] }) {
             <RadarChart data={radarData} margin={{ top: 12, right: 24, bottom: 12, left: 24 }}>
               <PolarGrid stroke="#e4dfd5" />
               <PolarAngleAxis dataKey="metric" tick={{ fill: "#434b56", fontSize: 10.5 }} />
-              <Radar name="Sample A" dataKey="A" stroke="#5c31ff" fill="#5c31ff" fillOpacity={0.16} strokeWidth={2} />
-              <Radar name="Sample B" dataKey="B" stroke="#047857" fill="#047857" fillOpacity={0.12} strokeWidth={2} />
+              <Radar name="Sample A" dataKey="A" stroke="#0f766e" fill="#0f766e" fillOpacity={0.16} strokeWidth={2} />
+              <Radar name="Sample B" dataKey="B" stroke="#0284c7" fill="#0284c7" fillOpacity={0.14} strokeWidth={2} />
               <Legend wrapperStyle={{ fontSize: 12 }} />
             </RadarChart>
           </ResponsiveContainer>

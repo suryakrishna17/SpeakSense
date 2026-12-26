@@ -1,41 +1,43 @@
-/* SpeakSense v3 — T.RICKS Glassmorphism Hero + Light Editorial Workbench
- * Act 1 (Hero): Midnight indigo (#0E0723) + violet/pink liquid-metal orb + frosted 3D glass card
- * Act 2 (Workbench): Cool light gray (#EEEDF2) + lavender radial bloom + crisp #1C1C1C hairlines + #5C31FF violet & #DEF141 lime
+/* SpeakSense v3 — Clinical Acoustics & Harmonic Glass Design System
+ * Act 1 (Hero): Anechoic obsidian navy (#06111A) + teal/cyan acoustic wave sculpture + frosted live telemetry glass
+ * Act 2 (Workbench): Cool mist-slate (#EEF3F5) + soft aqua radial bloom + crisp slate hairlines + clinical teal (#0F766E)
  */
 
 :root {
-  /* Hero dark tokens */
-  --hero-bg: #0e0723;
-  --hero-ink: #f1eef9;
-  --hero-ink-dim: rgba(232, 230, 240, 0.72);
-  --violet: #5c31ff;
-  --violet-hover: #4b22ea;
-  --violet-soft: rgba(92, 49, 255, 0.08);
-  --violet-border: rgba(92, 49, 255, 0.3);
-  --lime: #def141;
-  --pink: #f88cd4;
+  /* Hero dark tokens (anechoic acoustic chamber) */
+  --hero-bg: #06111a;
+  --hero-ink: #eef7f7;
+  --hero-ink-dim: rgba(218, 236, 240, 0.74);
+  --teal-bright: #2dd4bf;
+  --cyan-bright: #38bdf8;
+  --violet: #0f766e;
+  --violet-hover: #115e59;
+  --violet-soft: rgba(15, 118, 110, 0.08);
+  --violet-border: rgba(15, 118, 110, 0.30);
+  --lime: #2dd4bf;
+  --pink: #5eead4;
 
   /* Workbench light tokens */
-  --canvas: #eeedf2;
-  --surface: rgba(255, 255, 255, 0.74);
+  --canvas: #eef3f5;
+  --surface: rgba(255, 255, 255, 0.78);
   --surface-solid: #ffffff;
-  --surface-subtle: rgba(28, 28, 28, 0.04);
-  --surface-hover: rgba(28, 28, 28, 0.07);
+  --surface-subtle: rgba(15, 23, 42, 0.04);
+  --surface-hover: rgba(15, 23, 42, 0.07);
 
   /* Ink */
-  --ink: #1c1c1c;
-  --ink-secondary: #3f3f4a;
-  --ink-muted: #5f606e;
+  --ink: #0f172a;
+  --ink-secondary: #334155;
+  --ink-muted: #526171;
 
   /* Hairline rules */
-  --rule: rgba(28, 28, 28, 0.14);
-  --rule-strong: rgba(28, 28, 28, 0.28);
+  --rule: rgba(15, 23, 42, 0.12);
+  --rule-strong: rgba(15, 23, 42, 0.24);
 
   /* Semantic accents */
-  --cobalt: #5c31ff;
-  --cobalt-hover: #4b22ea;
-  --cobalt-soft: rgba(92, 49, 255, 0.08);
-  --cobalt-border: rgba(92, 49, 255, 0.32);
+  --cobalt: #0f766e;
+  --cobalt-hover: #115e59;
+  --cobalt-soft: rgba(15, 118, 110, 0.08);
+  --cobalt-border: rgba(15, 118, 110, 0.30);
 
   --emerald: #047857;
   --emerald-soft: rgba(4, 120, 87, 0.08);
@@ -134,15 +136,15 @@ select {
 }
 
 .gm-nav.is-dark {
-  background: rgba(14, 7, 35, 0.72);
+  background: rgba(6, 17, 26, 0.76);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid rgba(94, 234, 212, 0.12);
   color: var(--hero-ink);
 }
 
 .gm-nav.is-light {
-  background: rgba(238, 237, 242, 0.84);
+  background: rgba(238, 243, 245, 0.86);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   border-bottom: 1px solid var(--rule);
@@ -181,7 +183,8 @@ select {
 }
 
 .gm-wordmark-dot {
-  color: var(--pink);
+  color: var(--teal-bright);
+  margin: 0 2px;
 }
 
 .gm-nav-links {
@@ -324,23 +327,23 @@ select {
 }
 
 .gm-hero-glow-main {
-  width: 58vw;
-  height: 58vw;
-  max-width: 760px;
-  max-height: 760px;
+  width: 60vw;
+  height: 60vw;
+  max-width: 780px;
+  max-height: 780px;
   right: -10%;
   bottom: -24%;
-  background: radial-gradient(circle, rgba(92, 49, 255, 0.56) 0%, rgba(168, 85, 247, 0.24) 45%, transparent 72%);
+  background: radial-gradient(circle, rgba(20, 184, 166, 0.42) 0%, rgba(14, 165, 233, 0.22) 45%, transparent 72%);
 }
 
 .gm-hero-glow-left {
-  width: 38vw;
-  height: 38vw;
-  max-width: 480px;
-  max-height: 480px;
+  width: 40vw;
+  height: 40vw;
+  max-width: 500px;
+  max-height: 500px;
   left: -12%;
   bottom: -18%;
-  background: radial-gradient(circle, rgba(248, 140, 212, 0.16) 0%, rgba(92, 49, 255, 0.18) 50%, transparent 72%);
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.16) 0%, rgba(15, 118, 110, 0.20) 50%, transparent 72%);
 }
 
 .gm-hero-inner {
@@ -427,13 +430,37 @@ select {
 }
 
 /* Signature T.RICKS two-part sharp split CTA button */
+.gm-hero-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  color: var(--teal-bright);
+}
+
+.gm-kicker-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--teal-bright);
+  box-shadow: 0 0 10px rgba(45, 212, 191, 0.8);
+}
+
+.gm-wave-mark {
+  width: 0.72em;
+  height: 0.56em;
+  flex-shrink: 0;
+}
+
 .gm-split-btn {
   display: inline-flex;
   align-items: stretch;
   background: transparent;
-  border: 1px solid var(--pink);
+  border: 1px solid var(--teal-bright);
   cursor: pointer;
-  color: var(--pink);
+  color: var(--teal-bright);
   font-size: 11.5px;
   font-weight: 700;
   letter-spacing: 0.14em;
@@ -444,7 +471,7 @@ select {
 
 .gm-split-btn:hover {
   transform: translateY(-2px);
-  box-shadow: 0 10px 28px rgba(248, 140, 212, 0.24);
+  box-shadow: 0 10px 28px rgba(45, 212, 191, 0.24);
 }
 
 .gm-split-btn-label {
@@ -455,18 +482,18 @@ select {
 
 .gm-split-btn-icon {
   width: 48px;
-  background: var(--violet);
+  background: #0d9488;
   color: #ffffff;
-  border-left: 1px solid var(--pink);
+  border-left: 1px solid var(--teal-bright);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background 180ms ease;
+  transition: background 180ms ease, color 180ms ease;
 }
 
 .gm-split-btn:hover .gm-split-btn-icon {
-  background: var(--pink);
-  color: #0e0723;
+  background: var(--teal-bright);
+  color: #06111a;
 }
 
 .gm-ghost-link {
@@ -521,21 +548,21 @@ select {
 .gm-glass-card {
   position: relative;
   z-index: 3;
-  width: min(92%, 410px);
-  aspect-ratio: 1.586 / 1;
-  border-radius: 20px;
-  padding: 24px 26px;
+  width: min(94%, 430px);
+  aspect-ratio: 1.54 / 1;
+  border-radius: 18px;
+  padding: 22px 24px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.14) 0%, rgba(92, 49, 255, 0.14) 55%, rgba(248, 140, 212, 0.08) 100%);
-  backdrop-filter: blur(28px) saturate(150%);
-  -webkit-backdrop-filter: blur(28px) saturate(150%);
-  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.11) 0%, rgba(20, 184, 166, 0.12) 52%, rgba(14, 165, 233, 0.08) 100%);
+  backdrop-filter: blur(26px) saturate(145%);
+  -webkit-backdrop-filter: blur(26px) saturate(145%);
+  border: 1px solid rgba(94, 234, 212, 0.28);
   box-shadow:
-    0 24px 60px rgba(8, 3, 24, 0.55),
-    inset 0 1px 0 rgba(255, 255, 255, 0.34),
-    inset 0 -1px 0 rgba(248, 140, 212, 0.16);
+    0 24px 60px rgba(2, 10, 18, 0.62),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    inset 0 -1px 0 rgba(45, 212, 191, 0.14);
   overflow: hidden;
   transition: transform 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
   will-change: transform;
@@ -558,14 +585,39 @@ select {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+}
+
+.gm-card-brand-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.gm-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--teal-bright);
+  box-shadow: 0 0 8px rgba(45, 212, 191, 0.85);
+  animation: pulse 1.8s ease-in-out infinite;
 }
 
 .gm-card-brand {
   font-family: var(--font-display);
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  color: rgba(255, 255, 255, 0.84);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: rgba(238, 247, 247, 0.92);
+}
+
+.gm-card-status {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: rgba(94, 234, 212, 0.9);
+  padding: 2px 7px;
+  border: 1px solid rgba(94, 234, 212, 0.28);
+  border-radius: 2px;
 }
 
 .gm-card-wave {
@@ -574,38 +626,66 @@ select {
   display: flex;
   align-items: center;
   gap: 5px;
-  height: 52px;
-  opacity: 0.9;
+  height: 66px;
+}
+
+@keyframes waveBreath {
+  0%, 100% { transform: scaleY(0.76); opacity: 0.72; }
+  50% { transform: scaleY(1.06); opacity: 1; }
 }
 
 .gm-card-wave span {
   flex: 1;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(248, 140, 212, 0.55) 100%);
+  background: linear-gradient(180deg, rgba(238, 247, 247, 0.92) 0%, rgba(45, 212, 191, 0.82) 55%, rgba(14, 165, 233, 0.45) 100%);
   border-radius: 99px;
-  min-height: 4px;
+  min-height: 5px;
+  transform-origin: center;
+  animation: waveBreath 2.6s ease-in-out infinite;
 }
 
-.gm-card-bottom {
+.gm-card-metrics {
   position: relative;
   z-index: 2;
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr) auto;
+  align-items: end;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
 }
 
-.gm-card-serial {
-  font-size: 11.5px;
-  font-weight: 500;
+.gm-cm-label {
+  display: block;
+  font-size: 9px;
   letter-spacing: 0.12em;
-  color: rgba(255, 255, 255, 0.86);
+  color: rgba(218, 236, 240, 0.62);
 }
 
-/* ── ACT 2: Crisp Light Editorial Workbench (#EEEDF2) ──────── */
+.gm-cm-val {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #eef7f7;
+  margin-top: 2px;
+}
+
+.gm-cm-mic {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(94, 234, 212, 0.45);
+  background: rgba(20, 184, 166, 0.16);
+  color: var(--teal-bright);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ── ACT 2: Cool Mist-Slate Clinical Workbench (#EEF3F5) ──── */
 .gm-workbench {
   position: relative;
   background:
-    radial-gradient(ellipse 65% 48% at 96% 96%, rgba(92, 49, 255, 0.16) 0%, rgba(248, 140, 212, 0.08) 40%, transparent 72%),
+    radial-gradient(ellipse 65% 48% at 96% 96%, rgba(20, 184, 166, 0.14) 0%, rgba(14, 165, 233, 0.08) 42%, transparent 72%),
     var(--canvas);
   color: var(--ink);
   min-height: 70vh;
@@ -804,8 +884,8 @@ select {
 }
 
 .btn-primary:disabled {
-  background: rgba(92, 49, 255, 0.46);
-  border-color: rgba(92, 49, 255, 0.35);
+  background: rgba(15, 118, 110, 0.48);
+  border-color: rgba(15, 118, 110, 0.35);
   color: #ffffff;
   opacity: 1;
 }
@@ -817,15 +897,15 @@ select {
 }
 
 .btn-ink {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: var(--lime);
+  background: #06111a;
+  border-color: #06111a;
+  color: var(--teal-bright);
 }
 
 .btn-ink:hover:not(:disabled) {
-  background: #2f2f38;
-  border-color: #2f2f38;
-  color: var(--lime);
+  background: #0f2433;
+  border-color: #0f2433;
+  color: var(--teal-bright);
 }
 
 .btn-danger {

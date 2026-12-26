@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Check, Copy, Download, MessageSquareText } from "lucide-react";
 import { fmtTime } from "../lib/storage";
 
-const SPEAKER_ACCENTS = ["#1e40af", "#047857", "#b45309", "#b91c1c", "#434b56"];
+const SPEAKER_ACCENTS = ["#0f766e", "#0284c7", "#047857", "#be123c", "#475569"];
 
 function toSrtTime(sec = 0, sep = ",") {
   const s = Math.max(0, Number(sec) || 0);
