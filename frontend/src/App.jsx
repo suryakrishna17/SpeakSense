@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { AlertCircle, Loader2, Waves } from "lucide-react";
 
 import Header from "./components/Header";
+import HeroGlass from "./components/HeroGlass";
 import AudioInput from "./components/AudioInput";
 import DiagnosticHeader from "./components/DiagnosticHeader";
 import ClinicalChecks from "./components/ClinicalChecks";
@@ -77,6 +78,11 @@ export default function App() {
 
   const [history, setHistory] = useState(() => loadHistory());
   const resultsRef = useRef(null);
+  const workbenchRef = useRef(null);
+
+  const scrollToWorkbench = () => {
+    workbenchRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   useEffect(() => {
     return () => {
@@ -210,33 +216,58 @@ export default function App() {
     setView("analyze");
   };
 
+  const handleLoadDemoAndScroll = async () => {
+    await handleLoadDemo();
+    scrollToWorkbench();
+  };
+
   return (
-    <div className="shell">
+    <div className="gm-app">
+      {/* Subtle global tactile film grain */}
+      <div className="gm-noise" aria-hidden="true" />
+
       <div className="no-print">
         <Header
           view={view}
           onNavigate={setView}
           apiStatus={apiStatus}
           historyCount={history.length}
+          darkSurface={view === "analyze" && !result}
         />
       </div>
 
-      <main>
-        {view === "analyze" && (
-          <div className="fade-up">
-            {!result && (
-              <section className="hero-intro">
-                <div>
-                  <div className="hero-eyebrow">Universal Acoustic Screening &amp; Multilingual Speech AI</div>
-                  <h1 className="hero-title">
-                    Objective voice diagnostics for every language, presented with clinical clarity.
-                  </h1>
-                  <p className="hero-subtitle">
-                    Upload or record speech in any language to extract {featureCount} language-agnostic Praat &amp; DSP acoustic markers, signal quality gating, interactive F0 contours, 99+ language transcription &amp; English translation, and Unicode-ready reports.
-                  </p>
-                </div>
-              </section>
-            )}
+      {/* ACT 1: Dramatic Dark Glassmorphism Hero (shown on main analyze landing) */}
+      {view === "analyze" && !result && (
+        <div className="no-print">
+          <HeroGlass
+            featureCount={featureCount}
+            apiStatus={apiStatus}
+            onStart={scrollToWorkbench}
+            onTrySample={handleLoadDemoAndScroll}
+          />
+        </div>
+      )}
+
+      {/* ACT 2: Crisp Light Editorial Workbench (#EEEDF2 + lavender bloom + #5C31FF + #DEF141) */}
+      <div className="gm-workbench" ref={workbenchRef}>
+        <div className="shell">
+          <main>
+            {view === "analyze" && (
+              <div className="fade-up">
+                {!result && (
+                  <section className="hero-intro">
+                    <div>
+                      <div className="hero-eyebrow">Live Screening Workbench</div>
+                      <h2 className="hero-title">
+                        Objective Voice Diagnostics
+                      </h2>
+                      <p className="hero-subtitle">
+                        Upload or record speech in any language to extract {featureCount} Praat &amp; DSP biomarkers,
+                        signal quality gating, interactive F0 contours, and 99+ language Whisper transcripts.
+                      </p>
+                    </div>
+                  </section>
+                )}
 
             <div className="workspace-grid">
               <div className="no-print">
@@ -375,6 +406,8 @@ export default function App() {
         <span>SpeakSense v3.0 — AI-assisted universal acoustic screening tool (not a clinical diagnosis).</span>
         <span className="mono">{featureCount} features · 99+ languages · Praat + Whisper</span>
       </footer>
+        </div>
+      </div>
     </div>
   );
 }

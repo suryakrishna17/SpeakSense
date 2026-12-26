@@ -70,7 +70,7 @@ export default function DiagnosticHeader({
       label: "Age Group",
       value: cls.age?.prediction || "unknown",
       confidence: pct(cls.age?.confidence),
-      barColor: "#1e40af",
+      barColor: "#5c31ff",
     },
     {
       label: "Pitch Profile",
@@ -215,7 +215,7 @@ export default function DiagnosticHeader({
                     className="conf-fill"
                     style={{
                       width: `${score}%`,
-                      background: score >= 75 ? "#047857" : score >= 50 ? "#1e40af" : "#b91c1c",
+                      background: score >= 75 ? "#047857" : score >= 50 ? "#5c31ff" : "#be123c",
                     }}
                   />
                 </div>
