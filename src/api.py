@@ -12,8 +12,11 @@ from __future__ import annotations
 import collections
 import importlib.util
 import io
+import ipaddress
+import json
 import logging
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -25,7 +28,7 @@ from pathlib import Path
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 # Pin numerical/ML thread pools to 1 so fractional-vCPU containers (Render Free 0.1 vCPU)
 # never stall or OOM spawning host-node core counts.
@@ -71,6 +74,7 @@ WHISPER_MODEL = os.environ.get("SPEAKSENSE_WHISPER_MODEL", "medium").strip()
 HF_TOKEN = os.environ.get("HUGGINGFACE_TOKEN", "").strip()
 ENABLE_TRAINING = os.environ.get("SPEAKSENSE_ENABLE_TRAINING", "false").lower() == "true"
 RATE_LIMIT_POST_PER_MIN = int(os.environ.get("SPEAKSENSE_RATE_LIMIT_PER_MIN", "30"))
+RATE_LIMIT_TRANSCRIBE_PER_MIN = int(os.environ.get("SPEAKSENSE_RATE_LIMIT_TRANSCRIBE_PER_MIN", "10"))
 RATE_LIMIT_GET_PER_MIN = int(os.environ.get("SPEAKSENSE_RATE_LIMIT_GET_PER_MIN", "180"))
 CORS_ORIGINS = [
     o.strip() for o in os.environ.get("SPEAKSENSE_CORS_ORIGINS", "*").split(",") if o.strip()
@@ -79,6 +83,9 @@ LOG_LEVEL = os.environ.get("SPEAKSENSE_LOG_LEVEL", "INFO").upper()
 
 ALLOWED_EXT = {".wav", ".mp3", ".m4a", ".flac", ".ogg", ".webm", ".aac", ".mp4", ".opus"}
 DEMO_SAMPLE_PATH = ROOT_DIR / "sample.wav"
+_REQ_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+_GROQ_PATHS = {"/transcribe", "/transcribe/diarized", "/translate"}
+_NO_STORE_PATHS = {"/analyze", "/transcribe", "/transcribe/diarized", "/translate", "/report"}
 
 logging.basicConfig(
     level=getattr(logging, LOG_LEVEL, logging.INFO),
@@ -117,11 +124,41 @@ class _RateLimiter:
 _limiter = _RateLimiter()
 
 
+def _sanitize_request_id(raw: str | None) -> str:
+    candidate = (raw or "").strip()
+    return candidate if _REQ_ID_RE.match(candidate) else uuid.uuid4().hex[:12]
+
+
+def _sanitize_display_filename(name: str | None) -> str:
+    leaf = (name or "upload.wav").replace("\\", "/").split("/")[-1]
+    cleaned = re.sub(r"[\x00-\x1f\x7f]+", "", leaf).strip()
+    return cleaned[:120] or "upload.wav"
+
+
+def _parse_ip(value: str | None) -> str | None:
+    if not value:
+        return None
+    try:
+        return str(ipaddress.ip_address(value.strip()))
+    except ValueError:
+        return None
+
+
 def _client_ip(request: Request) -> str:
+    # Prefer proxy-overwritten edge headers (Cloudflare/Render) and validate IP syntax
+    # so spoofed non-IP strings cannot bloat the rate-limiter table.
+    for hdr in ("cf-connecting-ip", "true-client-ip"):
+        ip = _parse_ip(request.headers.get(hdr))
+        if ip:
+            return ip
     fwd = request.headers.get("x-forwarded-for", "")
     if fwd:
-        return fwd.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
+        ip = _parse_ip(fwd.split(",")[0])
+        if ip:
+            return ip
+    if request.client and request.client.host:
+        return request.client.host[:64]
+    return "unknown"
 
 
 # ── Capability detection ─────────────────────────────────────
@@ -198,16 +235,27 @@ def _cleanup(*paths: str | None) -> None:
                 log.warning("Could not remove temp file %s: %s", path, exc)
 
 
-def save_upload_stream(file: UploadFile) -> str:
-    name = file.filename or "upload.wav"
-    ext = Path(name).suffix.lower()
-    if ext and ext not in ALLOWED_EXT:
+def save_upload_stream(file: UploadFile, content_length: str | None = None) -> tuple[str, str]:
+    safe_name = _sanitize_display_filename(file.filename)
+    ext = Path(safe_name).suffix.lower()
+    if ext not in ALLOWED_EXT:
+        label = ext or "(none)"
         raise HTTPException(
             status_code=415,
-            detail=f"Unsupported file type '{ext}'. Allowed: {', '.join(sorted(ALLOWED_EXT))}",
+            detail=f"Unsupported file type '{label}'. Allowed: {', '.join(sorted(ALLOWED_EXT))}",
         )
 
-    fd, tmp_path = tempfile.mkstemp(prefix="speaksense_in_", suffix=ext or ".wav")
+    if content_length:
+        try:
+            if int(content_length) > MAX_UPLOAD_BYTES + (2 * 1024 * 1024):
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"File exceeds {MAX_UPLOAD_MB} MB upload limit.",
+                )
+        except ValueError:
+            pass
+
+    fd, tmp_path = tempfile.mkstemp(prefix="speaksense_in_", suffix=ext)
     total = 0
     try:
         with os.fdopen(fd, "wb") as out:
@@ -230,8 +278,8 @@ def save_upload_stream(file: UploadFile) -> str:
         _cleanup(tmp_path)
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
-    log.info("Accepted upload '%s' (%.1f KB)", name, total / 1024)
-    return tmp_path
+    log.info("Accepted upload '%s' (%.1f KB)", safe_name, total / 1024)
+    return tmp_path, safe_name
 
 
 def _extract_key_features(features: dict) -> dict:
@@ -316,17 +364,57 @@ def _run_analysis(raw_path: str, filename: str) -> dict:
 
 # ── Models ───────────────────────────────────────────────────
 class ReportPayload(BaseModel):
-    filename: str = "analysis.wav"
+    filename: str = Field(default="analysis.wav", max_length=128)
     classification: dict
     key_features: dict = Field(default_factory=dict)
     all_features: dict = Field(default_factory=dict)
-    transcript_segments: list[dict] = Field(default_factory=list)
+    transcript_segments: list[dict] = Field(default_factory=list, max_length=100)
     explanation: dict | None = None
+
+    @field_validator("classification")
+    @classmethod
+    def _cap_classification(cls, v: dict) -> dict:
+        if len(v) > 12 or len(json.dumps(v)) > 16_384:
+            raise ValueError("classification payload exceeds size limit.")
+        return v
+
+    @field_validator("key_features")
+    @classmethod
+    def _cap_key_features(cls, v: dict) -> dict:
+        if len(v) > 40:
+            raise ValueError("key_features exceeds maximum entry count.")
+        return v
+
+    @field_validator("all_features")
+    @classmethod
+    def _cap_all_features(cls, v: dict) -> dict:
+        if len(v) > 150:
+            raise ValueError("all_features exceeds maximum entry count.")
+        return v
+
+    @field_validator("transcript_segments")
+    @classmethod
+    def _cap_segments(cls, v: list[dict]) -> list[dict]:
+        if len(json.dumps(v)) > 65_536:
+            raise ValueError("transcript_segments payload exceeds size limit.")
+        return v
+
+    @field_validator("explanation")
+    @classmethod
+    def _cap_explanation(cls, v: dict | None) -> dict | None:
+        if v is not None and len(json.dumps(v)) > 65_536:
+            raise ValueError("explanation payload exceeds size limit.")
+        return v
 
 
 # ── App & Middleware ─────────────────────────────────────────
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    if "*" in CORS_ORIGINS:
+        log.warning(
+            "SECURITY WARNING: SPEAKSENSE_CORS_ORIGINS is wildcard ('*'). "
+            "Set it to your exact frontend origin in production (e.g. https://speak-sense-eight.vercel.app)."
+        )
     log.info("SpeakSense API v%s ready | features=%d | capabilities=%s", API_VERSION, TOTAL_FEATURES, capabilities())
     yield
 
@@ -343,21 +431,25 @@ app.add_middleware(
     allow_origins=CORS_ORIGINS,
     allow_credentials=False,
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["*"],
+    allow_headers=["Content-Type", "Accept", "X-Request-ID"],
     expose_headers=["X-Request-ID", "X-Process-Time-ms"],
 )
 
 
 @app.middleware("http")
 async def security_timing_and_ratelimit(request: Request, call_next):
-    req_id = request.headers.get("x-request-id") or uuid.uuid4().hex[:12]
+    req_id = _sanitize_request_id(request.headers.get("x-request-id"))
     path = request.url.path
 
     # Skip rate limiting for OPTIONS preflight & health probe
     if request.method != "OPTIONS" and path not in ("/health", "/"):
         ip = _client_ip(request)
-        bucket = f"{ip}:{'post' if request.method == 'POST' else 'get'}"
-        limit = RATE_LIMIT_POST_PER_MIN if request.method == "POST" else RATE_LIMIT_GET_PER_MIN
+        if request.method == "POST" and path in _GROQ_PATHS:
+            bucket, limit = f"{ip}:groq", RATE_LIMIT_TRANSCRIBE_PER_MIN
+        elif request.method == "POST":
+            bucket, limit = f"{ip}:post", RATE_LIMIT_POST_PER_MIN
+        else:
+            bucket, limit = f"{ip}:get", RATE_LIMIT_GET_PER_MIN
         allowed, retry_after = _limiter.allow(bucket, limit)
         if not allowed:
             return JSONResponse(
@@ -376,6 +468,8 @@ async def security_timing_and_ratelimit(request: Request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "microphone=(self)"
+    if path in _NO_STORE_PATHS:
+        response.headers["Cache-Control"] = "no-store"
 
     if path not in ("/health", "/"):
         log.info("[%s] %s %s -> %s (%.0f ms)", req_id, request.method, path, response.status_code, elapsed_ms)
@@ -412,6 +506,7 @@ def health():
         "limits": {
             "max_upload_mb": MAX_UPLOAD_MB,
             "rate_limit_post_per_min": RATE_LIMIT_POST_PER_MIN,
+            "rate_limit_transcribe_per_min": RATE_LIMIT_TRANSCRIBE_PER_MIN,
         },
     }
 
@@ -456,11 +551,11 @@ def demo_sample():
 
 
 @app.post("/analyze")
-def analyze_audio(file: UploadFile = File(...)):
+def analyze_audio(request: Request, file: UploadFile = File(...)):
     """Normalize upload, extract 86 language-agnostic features, contours, quality gate & verdict."""
-    raw_path = save_upload_stream(file)
+    raw_path, safe_name = save_upload_stream(file, request.headers.get("content-length"))
     try:
-        return JSONResponse(_run_analysis(raw_path, file.filename or "recording.wav"))
+        return JSONResponse(_run_analysis(raw_path, safe_name))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     finally:
@@ -468,7 +563,7 @@ def analyze_audio(file: UploadFile = File(...)):
 
 
 @app.post("/transcribe")
-def transcribe_audio(file: UploadFile = File(...), language: str = "auto"):
+def transcribe_audio(request: Request, file: UploadFile = File(...), language: str = "auto"):
     """Transcribe speech in any of 99+ languages (auto-detect default) via Groq Whisper or local fallback."""
     engine = transcription_engine()
     if engine is None:
@@ -480,13 +575,13 @@ def transcribe_audio(file: UploadFile = File(...), language: str = "auto"):
     if not is_valid_language_code(lang):
         lang = "auto"
 
-    raw_path = save_upload_stream(file)
+    raw_path, safe_name = save_upload_stream(file, request.headers.get("content-length"))
     wav_path = None
     try:
         wav_path, _, _ = normalize_to_temp_wav(raw_path, max_duration_sec=180)
         if engine == "groq":
             out = transcribe_via_groq(wav_path, GROQ_API_KEY, language=lang, model=GROQ_MODEL)
-            return JSONResponse({"filename": file.filename, "diarized": False, "num_speakers": 1, **out})
+            return JSONResponse({"filename": safe_name, "diarized": False, "num_speakers": 1, **out})
 
         from transcription import transcribe_segment
         model = _get_whisper()
@@ -505,7 +600,7 @@ def transcribe_audio(file: UploadFile = File(...), language: str = "auto"):
             for c in chunks
         ]
         return JSONResponse({
-            "filename": file.filename,
+            "filename": safe_name,
             "engine": "local",
             "task": "transcribe",
             "model": WHISPER_MODEL,
@@ -528,7 +623,7 @@ def transcribe_audio(file: UploadFile = File(...), language: str = "auto"):
 
 
 @app.post("/translate")
-def translate_audio(file: UploadFile = File(...)):
+def translate_audio(request: Request, file: UploadFile = File(...)):
     """Translate speech from ANY spoken language directly into English via Groq Whisper."""
     if not GROQ_API_KEY:
         return JSONResponse(
@@ -536,12 +631,12 @@ def translate_audio(file: UploadFile = File(...)):
             status_code=503,
         )
 
-    raw_path = save_upload_stream(file)
+    raw_path, safe_name = save_upload_stream(file, request.headers.get("content-length"))
     wav_path = None
     try:
         wav_path, _, _ = normalize_to_temp_wav(raw_path, max_duration_sec=180)
         out = translate_via_groq(wav_path, GROQ_API_KEY, model=GROQ_MODEL)
-        return JSONResponse({"filename": file.filename, "diarized": False, "num_speakers": 1, **out})
+        return JSONResponse({"filename": safe_name, "diarized": False, "num_speakers": 1, **out})
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except RuntimeError as exc:
@@ -551,12 +646,12 @@ def translate_audio(file: UploadFile = File(...)):
 
 
 @app.post("/transcribe/diarized")
-def transcribe_diarized_audio(file: UploadFile = File(...), language: str = "auto"):
+def transcribe_diarized_audio(request: Request, file: UploadFile = File(...), language: str = "auto"):
     """Speaker-diarized transcription when pyannote + HF_TOKEN are installed, else single-speaker."""
     if not (HAS_DIARIZATION and HF_TOKEN and HAS_LOCAL_WHISPER):
-        return transcribe_audio(file=file, language=language)
+        return transcribe_audio(request=request, file=file, language=language)
 
-    raw_path = save_upload_stream(file)
+    raw_path, safe_name = save_upload_stream(file, request.headers.get("content-length"))
     wav_path = None
     seg_paths: list[str] = []
     try:
@@ -574,7 +669,7 @@ def transcribe_diarized_audio(file: UploadFile = File(...), language: str = "aut
         duration = round(max((s.get("end", 0.0) for s in enriched), default=0.0), 2)
         word_count = len(full_text.split()) if full_text else 0
         return JSONResponse({
-            "filename": file.filename,
+            "filename": safe_name,
             "engine": "local_diarized",
             "task": "transcribe",
             "language": language,

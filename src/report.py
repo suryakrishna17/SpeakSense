@@ -1,4 +1,4 @@
-"""Warm Editorial PDF diagnostic report generator (in-memory, zero disk leaks)."""
+"""Clinical Acoustics PDF diagnostic report generator (in-memory, zero disk leaks)."""
 
 from __future__ import annotations
 
@@ -158,7 +158,7 @@ def generate_report_bytes(
     explanation: dict,
     transcript_segments: list[dict] | None = None,
     audio_filename: str = "sample.wav",
-    total_features: int = 75,
+    total_features: int = 86,
 ) -> tuple[bytes, str]:
     """Build a polished diagnostic PDF entirely in memory.
 
@@ -180,7 +180,7 @@ def generate_report_bytes(
     W = A4[0] - 36 * mm
     now = datetime.now(timezone.utc).strftime("%B %d, %Y  %H:%M UTC")
     mode = classification.get("mode", "clinical_heuristic")
-    mode_label = "Ensemble ML (RF + XGB + SVM)" if mode == "ensemble_ml" else "Clinical Threshold Heuristic"
+    mode_label = "Ensemble ML (RF + HGB + SVM)" if mode == "ensemble_ml" else "Clinical Threshold Heuristic"
 
     # Header
     story.append(Paragraph("ACOUSTIC SCREENING REPORT", S["eyebrow"]))
@@ -278,7 +278,7 @@ def generate_report_bytes(
                 escape(str(c.get("parameter", ""))),
                 val_str,
                 escape(str(c.get("normal_range", ""))),
-                status_map.get(c.get("status", ""), str(c.get("status", ""))),
+                status_map.get(c.get("status", ""), escape(str(c.get("status", "")))),
             ])
         tbl = Table(rows, colWidths=[64 * mm, 32 * mm, 44 * mm, 34 * mm])
         ts = [
@@ -396,7 +396,7 @@ def generate_report_bytes(
         "SpeakSense is an AI-assisted acoustic screening tool, not a medical diagnosis.",
     )
     story.append(Paragraph(escape(disclaimer), S["disclaimer"]))
-    story.append(Paragraph(f"SpeakSense v2.0  |  Generated {now}", S["disclaimer"]))
+    story.append(Paragraph(f"SpeakSense v3.0  |  Generated {now}", S["disclaimer"]))
 
     doc.build(story)
     pdf_bytes = buf.getvalue()

@@ -74,8 +74,8 @@ def _load_with_ffmpeg(
     try:
         import imageio_ffmpeg
     except ImportError as exc:
-        raise RuntimeError(
-            "Unable to decode this audio format. Upload a standard WAV file or install imageio-ffmpeg."
+        raise ValueError(
+            "Unable to decode this audio file. Upload a valid WAV/FLAC/OGG recording."
         ) from exc
 
     ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
@@ -84,8 +84,10 @@ def _load_with_ffmpeg(
 
     cmd = [
         ffmpeg,
+        "-nostdin",
         "-y",
-        "-i", audio_path,
+        "-protocol_whitelist", "file,pipe",
+        "-i", os.path.abspath(audio_path),
         "-vn",
         "-ac", "1",
         "-ar", str(target_sr),
@@ -96,11 +98,19 @@ def _load_with_ffmpeg(
     cmd.append(tmp_wav)
 
     try:
-        proc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=False)
+        proc = subprocess.run(
+            cmd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            check=False,
+            timeout=30,
+        )
         if proc.returncode != 0:
             raise ValueError("Audio file could not be decoded. Please upload a valid audio recording.")
         y, sr = sf.read(tmp_wav, dtype="float32", always_2d=False)
         return (np.mean(y, axis=1) if y.ndim > 1 else y), sr
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError("Audio decoding timed out. Please upload a shorter or standard audio recording.") from exc
     finally:
         if os.path.exists(tmp_wav):
             os.unlink(tmp_wav)

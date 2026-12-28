@@ -93,7 +93,11 @@ export async function downloadPdfReport({ result, transcriptSegments = [], filen
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
-  const safeBase = (payload.filename || "analysis").replace(/\.[^/.]+$/, "");
+  const safeBase =
+    (payload.filename || "analysis")
+      .replace(/\.[^/.]+$/, "")
+      .replace(/[^A-Za-z0-9._-]+/g, "_")
+      .slice(0, 64) || "analysis";
   a.href = url;
   a.download = `SpeakSense_${safeBase}_report.pdf`;
   document.body.appendChild(a);

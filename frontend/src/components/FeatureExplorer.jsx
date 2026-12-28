@@ -40,12 +40,22 @@ export default function FeatureExplorer({ features = {}, filename = "analysis" }
   }, [rows, query, category]);
 
   const exportCsv = () => {
-    const csv = ["parameter,category,value", ...filtered.map((r) => `${r.key},${r.category},${r.value}`)].join("\n");
+    const csvCell = (val) => {
+      if (typeof val === "number") return Number.isFinite(val) ? String(val) : "";
+      const s = String(val ?? "");
+      const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+      return `"${safe.replaceAll('"', '""')}"`;
+    };
+    const csv = [
+      "parameter,category,value",
+      ...filtered.map((r) => `${csvCell(r.key)},${csvCell(r.category)},${csvCell(r.value)}`),
+    ].join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
+    const safeName = (filename || "analysis").replace(/\.[^/.]+$/, "").replace(/[^A-Za-z0-9._-]+/g, "_") || "analysis";
     a.href = url;
-    a.download = `SpeakSense_${filename.replace(/\.[^/.]+$/, "")}_features.csv`;
+    a.download = `SpeakSense_${safeName}_features.csv`;
     document.body.appendChild(a);
     a.click();
     a.remove();

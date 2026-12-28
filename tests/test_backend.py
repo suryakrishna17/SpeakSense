@@ -164,9 +164,44 @@ def test_api_endpoints_end_to_end():
     tr = client.post("/train/run")
     assert tr.status_code == 403
 
-    # Unsupported extension rejected cleanly
+    # Unsupported extension & extensionless uploads rejected cleanly
     bad = client.post("/analyze", files={"file": ("notes.txt", b"hello", "text/plain")})
     assert bad.status_code == 415
+    no_ext = client.post("/analyze", files={"file": ("blob", b"hello", "application/octet-stream")})
+    assert no_ext.status_code == 415
+
+    # Invalid audio content with .wav extension returns 422, not 500
+    fake_wav = client.post("/analyze", files={"file": ("fake.wav", b"not real audio bytes", "audio/wav")})
+    assert fake_wav.status_code == 422
+
+    # Security headers: Request-ID sanitization & Cache-Control: no-store
+    bad_id = client.get("/health", headers={"X-Request-ID": "bad header with spaces & $$$" + "a" * 80})
+    assert bad_id.status_code == 200
+    sanitized_id = bad_id.headers.get("x-request-id", "")
+    assert sanitized_id and len(sanitized_id) <= 64 and " " not in sanitized_id
+    assert an.headers.get("cache-control") == "no-store"
+    assert pdf_resp.headers.get("cache-control") == "no-store"
+    assert r.json()["limits"]["rate_limit_transcribe_per_min"] == api.RATE_LIMIT_TRANSCRIBE_PER_MIN
+
+    # Oversized ReportPayload rejected with 422
+    huge_report = client.post("/report", json={
+        "filename": "test.wav",
+        "classification": {"age": {"prediction": "adult"}},
+        "transcript_segments": [{"text": "x"}] * 105,
+    })
+    assert huge_report.status_code == 422
+
+    # Sanitized upload filename echoed (no path traversal)
+    assert body["filename"] == "sample.wav"
+
+
+def test_request_id_and_client_ip_hardening():
+    assert api._sanitize_request_id("abc-123_XYZ.9") == "abc-123_XYZ.9"
+    assert api._sanitize_request_id("bad\r\nInjected: 1") != "bad\r\nInjected: 1"
+    assert api._sanitize_request_id("x" * 100) != "x" * 100
+    assert api._sanitize_display_filename("../../evil\r\nclip.wav") == "evilclip.wav"
+    assert api._parse_ip("203.0.113.10") == "203.0.113.10"
+    assert api._parse_ip("not-an-ip-spoof") is None
 
 
 if __name__ == "__main__":
@@ -178,6 +213,7 @@ if __name__ == "__main__":
         test_recording_quality_and_voice_index,
         test_unvoiced_heuristic_returns_unknown,
         test_rate_limiter,
+        test_request_id_and_client_ip_hardening,
         test_api_endpoints_end_to_end,
     ]
     for fn in tests:

@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import mimetypes
 import os
+import re
 import time
 import urllib.error
 import urllib.request
@@ -74,7 +75,8 @@ def _post_groq_audio(
     language: str | None = None,
     retries: int = 2,
 ) -> dict:
-    filename = os.path.basename(audio_path)
+    raw_filename = os.path.basename(audio_path)
+    filename = re.sub(r"[^A-Za-z0-9._-]+", "_", raw_filename).strip("._") or "audio.wav"
     content_type = mimetypes.guess_type(filename)[0] or "audio/wav"
     with open(audio_path, "rb") as fh:
         file_bytes = fh.read()
@@ -119,6 +121,8 @@ def _post_groq_audio(
                 return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="ignore")[:300]
+            if api_key and api_key in detail:
+                detail = detail.replace(api_key, "[REDACTED]")
             last_err = RuntimeError(f"Groq Whisper API error ({exc.code}): {detail}")
             if exc.code in (429, 502, 503, 504) and attempt < retries:
                 time.sleep(1.2 * (attempt + 1))
