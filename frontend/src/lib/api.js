@@ -41,18 +41,55 @@ export async function fetchDemoSample() {
   return new File([blob], "speaksense_demo.wav", { type: "audio/wav" });
 }
 
+async function fetchWithBusyRetry(url, options, maxRetries = 1) {
+  let attempt = 0;
+  while (true) {
+    const res = await fetch(url, options);
+    if (res.status === 503 && attempt < maxRetries) {
+      const retryHeader = Number.parseInt(res.headers.get("Retry-After") || "2", 10);
+      const waitMs = Math.min(5000, Math.max(1000, (Number.isFinite(retryHeader) ? retryHeader : 2) * 1000));
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+      attempt += 1;
+      continue;
+    }
+    return res;
+  }
+}
+
 export async function analyzeAudioFile(file) {
   const form = new FormData();
   form.append("file", file);
-  const res = await fetch(`${API_BASE}/analyze`, { method: "POST", body: form });
+  const res = await fetchWithBusyRetry(`${API_BASE}/analyze`, { method: "POST", body: form });
   if (!res.ok) throw new Error(await parseError(res, "Acoustic analysis failed."));
   return res.json();
+}
+
+export async function submitAnalysisJob(file) {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetchWithBusyRetry(`${API_BASE}/v2/jobs/analyze`, { method: "POST", body: form });
+  if (!res.ok) throw new Error(await parseError(res, "Could not enqueue analysis job."));
+  return res.json();
+}
+
+export async function pollAnalysisJob(jobId, { timeoutMs = 120000, intervalMs = 1500, signal } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (signal?.aborted) throw new Error("Analysis polling cancelled.");
+    const res = await fetch(`${API_BASE}/v2/jobs/${encodeURIComponent(jobId)}`, { signal });
+    if (!res.ok) throw new Error(await parseError(res, "Could not check analysis job status."));
+    const data = await res.json();
+    if (data.status === "completed") return data.result;
+    if (data.status === "failed") throw new Error(data.error || "Analysis job failed.");
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+  throw new Error("Analysis job timed out.");
 }
 
 export async function transcribeAudioFile(file, language = "auto") {
   const form = new FormData();
   form.append("file", file);
-  const res = await fetch(
+  const res = await fetchWithBusyRetry(
     `${API_BASE}/transcribe/diarized?language=${encodeURIComponent(language)}`,
     { method: "POST", body: form }
   );
@@ -63,7 +100,7 @@ export async function transcribeAudioFile(file, language = "auto") {
 export async function translateAudioFile(file) {
   const form = new FormData();
   form.append("file", file);
-  const res = await fetch(`${API_BASE}/translate`, { method: "POST", body: form });
+  const res = await fetchWithBusyRetry(`${API_BASE}/translate`, { method: "POST", body: form });
   if (!res.ok) throw new Error(await parseError(res, "Audio translation failed."));
   return res.json();
 }

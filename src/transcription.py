@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import mimetypes
 import os
+import random
 import re
 import time
 import urllib.error
@@ -20,6 +21,7 @@ import uuid
 GROQ_TRANSCRIBE_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 GROQ_TRANSLATE_URL = "https://api.groq.com/openai/v1/audio/translations"
 DEFAULT_GROQ_MODEL = os.environ.get("SPEAKSENSE_GROQ_MODEL", "whisper-large-v3-turbo")
+GROQ_TIMEOUT_SEC = int(os.environ.get("SPEAKSENSE_GROQ_TIMEOUT_SEC", "60"))
 
 # Curated global + South Asian language picker (API also accepts any 2-letter ISO 639-1 code)
 SUPPORTED_LANGUAGES: dict[str, str] = {
@@ -117,7 +119,7 @@ def _post_groq_audio(
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=90) as resp:
+            with urllib.request.urlopen(req, timeout=GROQ_TIMEOUT_SEC) as resp:
                 return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="ignore")[:300]
@@ -125,13 +127,13 @@ def _post_groq_audio(
                 detail = detail.replace(api_key, "[REDACTED]")
             last_err = RuntimeError(f"Groq Whisper API error ({exc.code}): {detail}")
             if exc.code in (429, 502, 503, 504) and attempt < retries:
-                time.sleep(1.2 * (attempt + 1))
+                time.sleep(0.8 * (2 ** attempt) + random.uniform(0.0, 0.4))
                 continue
             raise last_err from exc
         except urllib.error.URLError as exc:
             last_err = RuntimeError(f"Network error contacting Groq Whisper API: {exc.reason}")
             if attempt < retries:
-                time.sleep(1.2 * (attempt + 1))
+                time.sleep(0.8 * (2 ** attempt) + random.uniform(0.0, 0.4))
                 continue
             raise last_err from exc
 

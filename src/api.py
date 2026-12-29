@@ -9,7 +9,7 @@ Industry-grade, language-agnostic clinical speech screening API:
 
 from __future__ import annotations
 
-import collections
+import hashlib
 import importlib.util
 import io
 import ipaddress
@@ -27,7 +27,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 # Pin numerical/ML thread pools to 1 so fractional-vCPU containers (Render Free 0.1 vCPU)
@@ -48,7 +48,7 @@ ROOT_DIR = SRC_DIR.parent
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from classification import classify_speaker, load_model_metrics
+from classification import classify_speaker, load_model_bundle, load_model_metrics
 from explainability import compute_voice_quality_index, explain_all
 from feature_extraction import (
     ALL_FEATURE_NAMES,
@@ -57,6 +57,18 @@ from feature_extraction import (
     extract_all_features,
 )
 from preprocess import normalize_to_temp_wav
+from scaling import (
+    AnalysisCache,
+    ConcurrencyGate,
+    JobManager,
+    JsonLogFormatter,
+    MemoryRateLimiter,
+    MetricsRegistry,
+    connect_redis,
+    constant_time_token_match,
+    create_rate_limiter,
+)
+from store import ScreeningStore, authenticate_tenant, parse_api_keys
 from transcription import (
     SUPPORTED_LANGUAGES,
     is_valid_language_code,
@@ -65,9 +77,11 @@ from transcription import (
 )
 
 # ── Configuration ────────────────────────────────────────────
-API_VERSION = "3.0.0"
+API_VERSION = "3.1.0"
 MAX_UPLOAD_MB = int(os.environ.get("SPEAKSENSE_MAX_UPLOAD_MB", "25"))
 MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
+MAX_JOB_UPLOAD_MB = int(os.environ.get("SPEAKSENSE_MAX_JOB_MB", "10"))
+MAX_JOB_UPLOAD_BYTES = MAX_JOB_UPLOAD_MB * 1024 * 1024
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "").strip()
 GROQ_MODEL = os.environ.get("SPEAKSENSE_GROQ_MODEL", "whisper-large-v3-turbo").strip()
 WHISPER_MODEL = os.environ.get("SPEAKSENSE_WHISPER_MODEL", "medium").strip()
@@ -75,7 +89,17 @@ HF_TOKEN = os.environ.get("HUGGINGFACE_TOKEN", "").strip()
 ENABLE_TRAINING = os.environ.get("SPEAKSENSE_ENABLE_TRAINING", "false").lower() == "true"
 RATE_LIMIT_POST_PER_MIN = int(os.environ.get("SPEAKSENSE_RATE_LIMIT_PER_MIN", "30"))
 RATE_LIMIT_TRANSCRIBE_PER_MIN = int(os.environ.get("SPEAKSENSE_RATE_LIMIT_TRANSCRIBE_PER_MIN", "10"))
+RATE_LIMIT_GROQ_GLOBAL_PER_MIN = int(os.environ.get("SPEAKSENSE_RATE_LIMIT_GROQ_GLOBAL_PER_MIN", "60"))
 RATE_LIMIT_GET_PER_MIN = int(os.environ.get("SPEAKSENSE_RATE_LIMIT_GET_PER_MIN", "180"))
+MAX_CONCURRENT_ANALYZE = int(os.environ.get("SPEAKSENSE_MAX_CONCURRENT_ANALYZE", "2"))
+MAX_CONCURRENT_GROQ = int(os.environ.get("SPEAKSENSE_MAX_CONCURRENT_GROQ", "4"))
+CONCURRENCY_WAIT_SEC = float(os.environ.get("SPEAKSENSE_CONCURRENCY_WAIT_SEC", "1.0"))
+CACHE_TTL_SEC = int(os.environ.get("SPEAKSENSE_CACHE_TTL_SEC", "3600"))
+CACHE_MAX_ITEMS = int(os.environ.get("SPEAKSENSE_CACHE_MAX_ITEMS", "64"))
+JOB_TTL_SEC = int(os.environ.get("SPEAKSENSE_JOB_TTL_SEC", "900"))
+METRICS_TOKEN = os.environ.get("SPEAKSENSE_METRICS_TOKEN", "").strip()
+JSON_LOGS = os.environ.get("SPEAKSENSE_JSON_LOGS", "false").lower() == "true"
+API_KEYS = parse_api_keys()
 CORS_ORIGINS = [
     o.strip() for o in os.environ.get("SPEAKSENSE_CORS_ORIGINS", "*").split(",") if o.strip()
 ]
@@ -83,45 +107,44 @@ LOG_LEVEL = os.environ.get("SPEAKSENSE_LOG_LEVEL", "INFO").upper()
 
 ALLOWED_EXT = {".wav", ".mp3", ".m4a", ".flac", ".ogg", ".webm", ".aac", ".mp4", ".opus"}
 DEMO_SAMPLE_PATH = ROOT_DIR / "sample.wav"
+MODEL_TASKS = ("age_classification", "gender_classification", "typicality_classification")
 _REQ_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+_JOB_ID_RE = re.compile(r"^[a-f0-9]{16}$")
 _GROQ_PATHS = {"/transcribe", "/transcribe/diarized", "/translate"}
-_NO_STORE_PATHS = {"/analyze", "/transcribe", "/transcribe/diarized", "/translate", "/report"}
+_NO_STORE_PATHS = {"/analyze", "/transcribe", "/transcribe/diarized", "/translate", "/report", "/v2/jobs/analyze"}
 
-logging.basicConfig(
-    level=getattr(logging, LOG_LEVEL, logging.INFO),
-    format="%(asctime)s  %(levelname)-7s  %(name)s  %(message)s",
+_log_handler = logging.StreamHandler()
+_log_handler.setFormatter(
+    JsonLogFormatter()
+    if JSON_LOGS
+    else logging.Formatter("%(asctime)s  %(levelname)-7s  %(name)s  %(message)s")
 )
+logging.root.handlers.clear()
+logging.root.addHandler(_log_handler)
+logging.root.setLevel(getattr(logging, LOG_LEVEL, logging.INFO))
 log = logging.getLogger("speaksense")
 
 
-# ── In-memory sliding-window rate limiter ────────────────────
-class _RateLimiter:
-    def __init__(self) -> None:
-        self._hits: dict[str, collections.deque[float]] = collections.defaultdict(collections.deque)
-        self._lock = threading.Lock()
-
-    def allow(self, key: str, limit: int, window_sec: float = 60.0) -> tuple[bool, int]:
-        if limit <= 0:
-            return True, 0
-        now = time.monotonic()
-        cutoff = now - window_sec
-        with self._lock:
-            dq = self._hits[key]
-            while dq and dq[0] < cutoff:
-                dq.popleft()
-            if len(dq) >= limit:
-                retry_after = max(1, int(window_sec - (now - dq[0])))
-                return False, retry_after
-            dq.append(now)
-            # Opportunistic cleanup so idle IPs don't accumulate indefinitely
-            if len(self._hits) > 2000:
-                stale = [k for k, v in self._hits.items() if not v or v[-1] < cutoff]
-                for k in stale:
-                    del self._hits[k]
-            return True, 0
+# ── Scaling Singletons (Redis-optional, Render Free safe) ────
+_RateLimiter = MemoryRateLimiter  # backwards-compatible alias
+_redis = connect_redis()
+_limiter = create_rate_limiter(_redis)
+_cache = AnalysisCache(redis_client=_redis, ttl_sec=CACHE_TTL_SEC, max_items=CACHE_MAX_ITEMS)
+_analyze_gate = ConcurrencyGate(MAX_CONCURRENT_ANALYZE, wait_timeout_sec=CONCURRENCY_WAIT_SEC)
+_groq_gate = ConcurrencyGate(MAX_CONCURRENT_GROQ, wait_timeout_sec=CONCURRENCY_WAIT_SEC)
+_jobs = JobManager(redis_client=_redis, max_workers=MAX_CONCURRENT_ANALYZE, job_ttl_sec=JOB_TTL_SEC)
+_metrics = MetricsRegistry()
+_store = ScreeningStore()
+_warmed_models: list[str] = []
 
 
-_limiter = _RateLimiter()
+def prewarm_models() -> list[str]:
+    """Load trained sklearn ensembles once per worker so first requests have zero cold lag."""
+    loaded: list[str] = []
+    for task in MODEL_TASKS:
+        if load_model_bundle(task) is not None:
+            loaded.append(task)
+    return loaded
 
 
 def _sanitize_request_id(raw: str | None) -> str:
@@ -199,6 +222,10 @@ def capabilities() -> dict:
         "demo_sample": DEMO_SAMPLE_PATH.exists(),
         "models_loaded": len(loaded_tasks) > 0,
         "loaded_models": loaded_tasks,
+        "async_jobs": True,
+        "queue_mode": _jobs.mode,
+        "distributed_state": _redis is not None,
+        "persistence_store": _store.enabled,
     }
 
 
@@ -235,7 +262,11 @@ def _cleanup(*paths: str | None) -> None:
                 log.warning("Could not remove temp file %s: %s", path, exc)
 
 
-def save_upload_stream(file: UploadFile, content_length: str | None = None) -> tuple[str, str]:
+def save_upload_stream(
+    file: UploadFile,
+    content_length: str | None = None,
+    max_bytes: int = MAX_UPLOAD_BYTES,
+) -> tuple[str, str, str]:
     safe_name = _sanitize_display_filename(file.filename)
     ext = Path(safe_name).suffix.lower()
     if ext not in ALLOWED_EXT:
@@ -245,17 +276,19 @@ def save_upload_stream(file: UploadFile, content_length: str | None = None) -> t
             detail=f"Unsupported file type '{label}'. Allowed: {', '.join(sorted(ALLOWED_EXT))}",
         )
 
+    limit_mb = max(1, round(max_bytes / (1024 * 1024)))
     if content_length:
         try:
-            if int(content_length) > MAX_UPLOAD_BYTES + (2 * 1024 * 1024):
+            if int(content_length) > max_bytes + (2 * 1024 * 1024):
                 raise HTTPException(
                     status_code=413,
-                    detail=f"File exceeds {MAX_UPLOAD_MB} MB upload limit.",
+                    detail=f"File exceeds {limit_mb} MB upload limit.",
                 )
         except ValueError:
             pass
 
     fd, tmp_path = tempfile.mkstemp(prefix="speaksense_in_", suffix=ext)
+    hasher = hashlib.sha256()
     total = 0
     try:
         with os.fdopen(fd, "wb") as out:
@@ -264,11 +297,12 @@ def save_upload_stream(file: UploadFile, content_length: str | None = None) -> t
                 if not chunk:
                     break
                 total += len(chunk)
-                if total > MAX_UPLOAD_BYTES:
+                if total > max_bytes:
                     raise HTTPException(
                         status_code=413,
-                        detail=f"File exceeds {MAX_UPLOAD_MB} MB upload limit.",
+                        detail=f"File exceeds {limit_mb} MB upload limit.",
                     )
+                hasher.update(chunk)
                 out.write(chunk)
     except Exception:
         _cleanup(tmp_path)
@@ -279,7 +313,7 @@ def save_upload_stream(file: UploadFile, content_length: str | None = None) -> t
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
     log.info("Accepted upload '%s' (%.1f KB)", safe_name, total / 1024)
-    return tmp_path, safe_name
+    return tmp_path, safe_name, hasher.hexdigest()
 
 
 def _extract_key_features(features: dict) -> dict:
@@ -319,13 +353,21 @@ def _run_analysis(raw_path: str, filename: str) -> dict:
         t_cls = time.perf_counter()
         explanation = explain_all(features, classification, recording_quality=recording_quality)
         voice_index = compute_voice_quality_index(features)
+        norm_ms = (t_norm - t0) * 1000
+        feat_ms = (t_feat - t_norm) * 1000
+        cls_ms = (t_cls - t_feat) * 1000
+        explain_ms = (time.perf_counter() - t_cls) * 1000
+        _metrics.observe("analysis_norm_ms", norm_ms)
+        _metrics.observe("analysis_feat_ms", feat_ms)
+        _metrics.observe("analysis_cls_ms", cls_ms)
+        _metrics.inc("analyses_completed_total")
         log.info(
             "Analysis stages for '%s': norm=%.0fms feat=%.0fms cls=%.0fms explain=%.0fms",
             filename,
-            (t_norm - t0) * 1000,
-            (t_feat - t_norm) * 1000,
-            (t_cls - t_feat) * 1000,
-            (time.perf_counter() - t_cls) * 1000,
+            norm_ms,
+            feat_ms,
+            cls_ms,
+            explain_ms,
         )
 
         all_features = {k: features.get(k, 0.0) for k in ALL_FEATURE_NAMES}
@@ -410,13 +452,24 @@ class ReportPayload(BaseModel):
 # ── App & Middleware ─────────────────────────────────────────
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    global _warmed_models
     if "*" in CORS_ORIGINS:
         log.warning(
             "SECURITY WARNING: SPEAKSENSE_CORS_ORIGINS is wildcard ('*'). "
             "Set it to your exact frontend origin in production (e.g. https://speak-sense-eight.vercel.app)."
         )
-    log.info("SpeakSense API v%s ready | features=%d | capabilities=%s", API_VERSION, TOTAL_FEATURES, capabilities())
+    _warmed_models = prewarm_models()
+    log.info(
+        "SpeakSense API v%s ready | features=%d | warmed=%s | queue=%s | redis=%s | store=%s",
+        API_VERSION,
+        TOTAL_FEATURES,
+        _warmed_models,
+        _jobs.mode,
+        _redis is not None,
+        _store.enabled,
+    )
     yield
+    _jobs.shutdown()
 
 
 app = FastAPI(
@@ -430,9 +483,9 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
     allow_credentials=False,
-    allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Content-Type", "Accept", "X-Request-ID"],
-    expose_headers=["X-Request-ID", "X-Process-Time-ms"],
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Accept", "X-Request-ID", "X-API-Key"],
+    expose_headers=["X-Request-ID", "X-Process-Time-ms", "X-Cache", "Retry-After"],
 )
 
 
@@ -441,17 +494,26 @@ async def security_timing_and_ratelimit(request: Request, call_next):
     req_id = _sanitize_request_id(request.headers.get("x-request-id"))
     path = request.url.path
 
-    # Skip rate limiting for OPTIONS preflight & health probe
-    if request.method != "OPTIONS" and path not in ("/health", "/"):
+    # Skip rate limiting for OPTIONS preflight & probes
+    if request.method != "OPTIONS" and path not in ("/health", "/ready", "/metrics", "/"):
         ip = _client_ip(request)
         if request.method == "POST" and path in _GROQ_PATHS:
             bucket, limit = f"{ip}:groq", RATE_LIMIT_TRANSCRIBE_PER_MIN
+            g_ok, g_retry = _limiter.allow("global:groq", RATE_LIMIT_GROQ_GLOBAL_PER_MIN)
+            if not g_ok:
+                _metrics.inc("rate_limited_total")
+                return JSONResponse(
+                    status_code=429,
+                    content={"error": f"Server transcription quota busy. Retry in {g_retry}s."},
+                    headers={"Retry-After": str(g_retry), "X-Request-ID": req_id},
+                )
         elif request.method == "POST":
             bucket, limit = f"{ip}:post", RATE_LIMIT_POST_PER_MIN
         else:
             bucket, limit = f"{ip}:get", RATE_LIMIT_GET_PER_MIN
         allowed, retry_after = _limiter.allow(bucket, limit)
         if not allowed:
+            _metrics.inc("rate_limited_total")
             return JSONResponse(
                 status_code=429,
                 content={"error": f"Rate limit exceeded. Please wait {retry_after}s and try again."},
@@ -462,16 +524,22 @@ async def security_timing_and_ratelimit(request: Request, call_next):
     response = await call_next(request)
     elapsed_ms = (time.perf_counter() - start) * 1000
 
+    _metrics.inc("requests_total")
+    if response.status_code >= 500:
+        _metrics.inc("errors_5xx_total")
+    if path not in ("/health", "/ready", "/metrics", "/"):
+        _metrics.observe("request_duration_ms", elapsed_ms)
+
     response.headers["X-Request-ID"] = req_id
     response.headers["X-Process-Time-ms"] = f"{elapsed_ms:.0f}"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "microphone=(self)"
-    if path in _NO_STORE_PATHS:
+    if path in _NO_STORE_PATHS or path.startswith("/v2/"):
         response.headers["Cache-Control"] = "no-store"
 
-    if path not in ("/health", "/"):
+    if path not in ("/health", "/ready", "/metrics", "/"):
         log.info("[%s] %s %s -> %s (%.0f ms)", req_id, request.method, path, response.status_code, elapsed_ms)
     return response
 
@@ -505,10 +573,58 @@ def health():
         "capabilities": capabilities(),
         "limits": {
             "max_upload_mb": MAX_UPLOAD_MB,
+            "max_concurrent_analyze": MAX_CONCURRENT_ANALYZE,
             "rate_limit_post_per_min": RATE_LIMIT_POST_PER_MIN,
             "rate_limit_transcribe_per_min": RATE_LIMIT_TRANSCRIBE_PER_MIN,
         },
     }
+
+
+@app.get("/ready")
+def ready():
+    """Readiness probe verifying trained models and optional Redis connectivity."""
+    expected = [
+        t for t in MODEL_TASKS if (ROOT_DIR / "models" / f"{t}_model.pkl").exists()
+    ]
+    redis_status = "disabled"
+    if _redis is not None:
+        try:
+            _redis.ping()
+            redis_status = "ok"
+        except Exception:
+            redis_status = "degraded"
+    models_ok = len(expected) == 0 or len(_warmed_models) >= len(expected) or len(prewarm_models()) >= len(expected)
+    status_code = 200 if models_ok else 503
+    return JSONResponse(
+        status_code=status_code,
+        content={
+            "ready": models_ok,
+            "models_expected": len(expected),
+            "models_warmed": len(_warmed_models),
+            "redis": redis_status,
+            "store": "enabled" if _store.enabled else "disabled",
+            "queue_mode": _jobs.mode,
+            "active_analyses": _analyze_gate.active,
+            "max_concurrent_analyze": _analyze_gate.limit,
+        },
+    )
+
+
+@app.get("/metrics")
+def metrics(request: Request):
+    """Prometheus 0.0.4 metrics endpoint (optionally gated by SPEAKSENSE_METRICS_TOKEN)."""
+    if METRICS_TOKEN:
+        auth = request.headers.get("authorization", "")
+        bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+        token = bearer or request.headers.get("x-metrics-token", "")
+        if not constant_time_token_match(token, METRICS_TOKEN):
+            raise HTTPException(status_code=401, detail="Unauthorized metrics request.")
+    body = _metrics.render_prometheus({
+        "active_analyses": float(_analyze_gate.active),
+        "max_concurrent_analyze": float(_analyze_gate.limit),
+        "active_groq_calls": float(_groq_gate.active),
+    })
+    return PlainTextResponse(body, media_type="text/plain; version=0.0.4; charset=utf-8")
 
 
 @app.get("/languages")
@@ -553,13 +669,150 @@ def demo_sample():
 @app.post("/analyze")
 def analyze_audio(request: Request, file: UploadFile = File(...)):
     """Normalize upload, extract 86 language-agnostic features, contours, quality gate & verdict."""
-    raw_path, safe_name = save_upload_stream(file, request.headers.get("content-length"))
+    raw_path, safe_name, digest = save_upload_stream(file, request.headers.get("content-length"))
     try:
-        return JSONResponse(_run_analysis(raw_path, safe_name))
+        cached = _cache.get(digest)
+        if cached is not None:
+            _metrics.inc("cache_hits_total")
+            cached["filename"] = safe_name
+            return JSONResponse(cached, headers={"X-Cache": "HIT"})
+        _metrics.inc("cache_misses_total")
+
+        if not _analyze_gate.acquire():
+            _metrics.inc("shed_503_total")
+            return JSONResponse(
+                status_code=503,
+                content={"error": "Analysis workers are temporarily busy. Please retry in a few seconds."},
+                headers={"Retry-After": "3"},
+            )
+        try:
+            result = _run_analysis(raw_path, safe_name)
+        finally:
+            _analyze_gate.release()
+
+        _cache.set(digest, result)
+        return JSONResponse(result, headers={"X-Cache": "MISS"})
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     finally:
         _cleanup(raw_path)
+
+
+def _run_job_bytes(raw_bytes: bytes, filename: str, ext: str, digest: str) -> dict:
+    cached = _cache.get(digest) if digest else None
+    if cached is not None:
+        _metrics.inc("cache_hits_total")
+        cached["filename"] = filename
+        return cached
+    fd, tmp_path = tempfile.mkstemp(prefix="speaksense_job_", suffix=ext)
+    try:
+        with os.fdopen(fd, "wb") as out:
+            out.write(raw_bytes)
+        result = _run_analysis(tmp_path, filename)
+        if digest:
+            _cache.set(digest, result)
+        return result
+    finally:
+        _cleanup(tmp_path)
+
+
+@app.post("/v2/jobs/analyze", status_code=202)
+def enqueue_analyze_job(request: Request, file: UploadFile = File(...)):
+    """Submit an asynchronous analysis job (202 Accepted) backed by Redis workers or local pool."""
+    raw_path, safe_name, digest = save_upload_stream(
+        file, request.headers.get("content-length"), max_bytes=MAX_JOB_UPLOAD_BYTES
+    )
+    ext = Path(safe_name).suffix.lower()
+    try:
+        cached = _cache.get(digest)
+        if cached is not None:
+            _metrics.inc("cache_hits_total")
+            cached["filename"] = safe_name
+            return JSONResponse(cached, status_code=200, headers={"X-Cache": "HIT"})
+        raw_bytes = Path(raw_path).read_bytes()
+    finally:
+        _cleanup(raw_path)
+
+    _metrics.inc("jobs_enqueued_total")
+    meta = _jobs.submit(
+        raw_bytes=raw_bytes,
+        filename=safe_name,
+        ext=ext,
+        digest=digest,
+        runner=_run_job_bytes,
+        on_complete=lambda ok: _metrics.inc("jobs_completed_total" if ok else "jobs_failed_total"),
+    )
+    return JSONResponse(
+        status_code=202,
+        content={**meta, "status_url": f"/v2/jobs/{meta['job_id']}"},
+        headers={"Retry-After": "2"},
+    )
+
+
+@app.get("/v2/jobs/{job_id}")
+def get_job_status(job_id: str):
+    """Poll status/result of an asynchronous analysis job."""
+    if not _JOB_ID_RE.match(job_id):
+        raise HTTPException(status_code=400, detail="Invalid job ID format.")
+    meta = _jobs.get(job_id)
+    if meta is None:
+        raise HTTPException(status_code=404, detail="Job not found or expired.")
+    return JSONResponse(meta)
+
+
+def _require_tenant(request: Request) -> str:
+    if not _store.enabled:
+        raise HTTPException(
+            status_code=503,
+            detail="Persistence store is not configured (set DATABASE_URL and install requirements-scale.txt).",
+        )
+    if not API_KEYS:
+        raise HTTPException(
+            status_code=503,
+            detail="Multi-tenant API keys are not configured (set SPEAKSENSE_API_KEYS).",
+        )
+    auth = request.headers.get("authorization", "")
+    bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+    key = bearer or request.headers.get("x-api-key", "")
+    tenant_id = authenticate_tenant(key, API_KEYS)
+    if not tenant_id:
+        raise HTTPException(status_code=401, detail="Invalid or missing API key.")
+    return tenant_id
+
+
+@app.get("/v2/screenings")
+def list_screenings(request: Request, limit: int = 50):
+    """List tenant-scoped anonymized screening summaries (requires Postgres + API key)."""
+    tenant_id = _require_tenant(request)
+    return {"items": _store.list_summaries(tenant_id, limit=limit)}
+
+
+@app.post("/v2/screenings", status_code=201)
+def create_screening(request: Request, payload: ReportPayload):
+    """Persist an anonymized screening summary (no raw audio ever stored)."""
+    tenant_id = _require_tenant(request)
+    screening_id = _store.save_summary(
+        tenant_id,
+        {
+            "filename": _sanitize_display_filename(payload.filename),
+            "version": API_VERSION,
+            "model_mode": payload.classification.get("mode", "clinical_heuristic"),
+            "classification": payload.classification,
+            "key_features": payload.key_features,
+        },
+    )
+    return {"id": screening_id}
+
+
+@app.delete("/v2/screenings/{screening_id}")
+def delete_screening(request: Request, screening_id: str):
+    """Delete a tenant-scoped screening summary."""
+    tenant_id = _require_tenant(request)
+    if not _JOB_ID_RE.match(screening_id):
+        raise HTTPException(status_code=400, detail="Invalid screening ID format.")
+    if not _store.delete_summary(tenant_id, screening_id):
+        raise HTTPException(status_code=404, detail="Screening not found.")
+    return {"deleted": True}
 
 
 @app.post("/transcribe")
@@ -575,7 +828,15 @@ def transcribe_audio(request: Request, file: UploadFile = File(...), language: s
     if not is_valid_language_code(lang):
         lang = "auto"
 
-    raw_path, safe_name = save_upload_stream(file, request.headers.get("content-length"))
+    if not _groq_gate.acquire():
+        _metrics.inc("shed_503_total")
+        return JSONResponse(
+            status_code=503,
+            content={"error": "Transcription service is temporarily busy. Retry shortly."},
+            headers={"Retry-After": "3"},
+        )
+
+    raw_path, safe_name, _digest = save_upload_stream(file, request.headers.get("content-length"))
     wav_path = None
     try:
         wav_path, _, _ = normalize_to_temp_wav(raw_path, max_duration_sec=180)
@@ -619,6 +880,7 @@ def transcribe_audio(request: Request, file: UploadFile = File(...), language: s
     except RuntimeError as exc:
         return JSONResponse({"error": str(exc)}, status_code=502)
     finally:
+        _groq_gate.release()
         _cleanup(raw_path, wav_path)
 
 
@@ -631,7 +893,15 @@ def translate_audio(request: Request, file: UploadFile = File(...)):
             status_code=503,
         )
 
-    raw_path, safe_name = save_upload_stream(file, request.headers.get("content-length"))
+    if not _groq_gate.acquire():
+        _metrics.inc("shed_503_total")
+        return JSONResponse(
+            status_code=503,
+            content={"error": "Translation service is temporarily busy. Retry shortly."},
+            headers={"Retry-After": "3"},
+        )
+
+    raw_path, safe_name, _digest = save_upload_stream(file, request.headers.get("content-length"))
     wav_path = None
     try:
         wav_path, _, _ = normalize_to_temp_wav(raw_path, max_duration_sec=180)
@@ -642,6 +912,7 @@ def translate_audio(request: Request, file: UploadFile = File(...)):
     except RuntimeError as exc:
         return JSONResponse({"error": str(exc)}, status_code=502)
     finally:
+        _groq_gate.release()
         _cleanup(raw_path, wav_path)
 
 
@@ -651,7 +922,7 @@ def transcribe_diarized_audio(request: Request, file: UploadFile = File(...), la
     if not (HAS_DIARIZATION and HF_TOKEN and HAS_LOCAL_WHISPER):
         return transcribe_audio(request=request, file=file, language=language)
 
-    raw_path, safe_name = save_upload_stream(file, request.headers.get("content-length"))
+    raw_path, safe_name, _digest = save_upload_stream(file, request.headers.get("content-length"))
     wav_path = None
     seg_paths: list[str] = []
     try:

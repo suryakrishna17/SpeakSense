@@ -19,6 +19,8 @@ from classification import heuristic_classification
 from explainability import compute_voice_quality_index
 from feature_extraction import ALL_FEATURE_NAMES, TOTAL_FEATURES, assess_recording_quality
 from report import sanitize_filename
+from scaling import AnalysisCache, ConcurrencyGate, MetricsRegistry, constant_time_token_match
+from store import authenticate_tenant
 from transcription import is_valid_language_code
 
 
@@ -194,6 +196,94 @@ def test_api_endpoints_end_to_end():
     # Sanitized upload filename echoed (no path traversal)
     assert body["filename"] == "sample.wav"
 
+    # Second identical upload hits SHA-256 analysis cache & preserves caller filename
+    with open(sample_path, "rb") as fh:
+        an_hit = client.post("/analyze", files={"file": ("renamed.wav", fh, "audio/wav")})
+    assert an_hit.status_code == 200
+    assert an_hit.headers.get("x-cache") == "HIT"
+    assert an_hit.json()["filename"] == "renamed.wav"
+
+    # Readiness probe & Prometheus metrics endpoint
+    rd = client.get("/ready")
+    assert rd.status_code == 200
+    assert rd.json()["ready"] is True
+    assert rd.json()["queue_mode"] == "local_pool"
+
+    met = client.get("/metrics")
+    assert met.status_code == 200
+    assert "speaksense_requests_total" in met.text
+    assert "speaksense_cache_hits_total" in met.text
+
+    # Optional METRICS_TOKEN enforcement
+    prev_tok = api.METRICS_TOKEN
+    try:
+        api.METRICS_TOKEN = "metrics-secret"
+        assert client.get("/metrics").status_code == 401
+        assert client.get("/metrics", headers={"Authorization": "Bearer wrong"}).status_code == 401
+        assert client.get("/metrics", headers={"Authorization": "Bearer metrics-secret"}).status_code == 200
+    finally:
+        api.METRICS_TOKEN = prev_tok
+
+    # Async job submission + polling (clear cache first to test full 202 -> completed path)
+    api._cache._mem.clear()
+    with open(sample_path, "rb") as fh:
+        sub = client.post("/v2/jobs/analyze", files={"file": ("async_sample.wav", fh, "audio/wav")})
+    assert sub.status_code == 202, sub.text
+    job_id = sub.json()["job_id"]
+    assert client.get("/v2/jobs/bad-id!").status_code == 400
+    import time as _t
+    job_state = None
+    for _ in range(50):
+        poll = client.get(f"/v2/jobs/{job_id}")
+        assert poll.status_code == 200
+        job_state = poll.json()
+        if job_state["status"] in ("completed", "failed"):
+            break
+        _t.sleep(0.1)
+    assert job_state and job_state["status"] == "completed", job_state
+    assert len(job_state["result"]["all_features"]) == TOTAL_FEATURES
+
+    # Multi-tenant store cleanly disabled without DATABASE_URL
+    assert client.get("/v2/screenings").status_code == 503
+
+
+def test_scaling_primitives():
+    # LRU cache hit, miss, and bounded eviction
+    cache = AnalysisCache(redis_client=None, ttl_sec=60, max_items=2)
+    assert cache.get("a") is None
+    cache.set("a", {"v": 1})
+    cache.set("b", {"v": 2})
+    assert cache.get("a") == {"v": 1}  # touches 'a', making 'b' oldest
+    cache.set("c", {"v": 3})
+    assert cache.get("b") is None
+    assert cache.get("a") == {"v": 1}
+    assert cache.get("c") == {"v": 3}
+
+    # Concurrency gate load shedding
+    gate = ConcurrencyGate(max_concurrent=1, wait_timeout_sec=0.05)
+    assert gate.acquire() is True
+    assert gate.active == 1
+    assert gate.acquire() is False
+    gate.release()
+    assert gate.active == 0
+
+    # Prometheus metrics exposition
+    reg = MetricsRegistry()
+    reg.inc("cache_hits_total", 3)
+    reg.observe("analysis_feat_ms", 420.5)
+    text = reg.render_prometheus({"active_analyses": 1.0})
+    assert "speaksense_cache_hits_total 3" in text
+    assert "speaksense_analysis_feat_ms_count 1" in text
+    assert "speaksense_active_analyses 1.0" in text
+
+    # Constant-time tokens & tenant isolation
+    assert constant_time_token_match("secret-tok", "secret-tok") is True
+    assert constant_time_token_match("wrong", "secret-tok") is False
+    t1 = authenticate_tenant("key-alpha", ["key-alpha", "key-beta"])
+    t2 = authenticate_tenant("key-beta", ["key-alpha", "key-beta"])
+    assert t1 and t2 and t1 != t2
+    assert authenticate_tenant("bad-key", ["key-alpha", "key-beta"]) is None
+
 
 def test_request_id_and_client_ip_hardening():
     assert api._sanitize_request_id("abc-123_XYZ.9") == "abc-123_XYZ.9"
@@ -213,6 +303,7 @@ if __name__ == "__main__":
         test_recording_quality_and_voice_index,
         test_unvoiced_heuristic_returns_unknown,
         test_rate_limiter,
+        test_scaling_primitives,
         test_request_id_and_client_ip_hardening,
         test_api_endpoints_end_to_end,
     ]

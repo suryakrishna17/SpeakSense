@@ -1,0 +1,7 @@
+# Optional horizontal scaling & persistence dependencies.
+# Keep base requirements.txt ultra-lean for Render Free (512 MB RAM).
+# Install with: pip install -r requirements.txt -r requirements-scale.txt
+# Or Docker:    docker build --build-arg INSTALL_SCALE=true .
+
+redis>=5.0.0
+psycopg[binary]>=3.2.0
