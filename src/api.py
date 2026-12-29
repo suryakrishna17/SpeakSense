@@ -48,8 +48,13 @@ ROOT_DIR = SRC_DIR.parent
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from classification import classify_speaker, load_model_bundle, load_model_metrics
-from explainability import compute_voice_quality_index, explain_all
+from classification import classify_speaker, load_model_bundle, load_model_metrics, run_extended_models
+from explainability import (
+    compute_disfluency_screening,
+    compute_fatigue_risk,
+    compute_voice_quality_index,
+    explain_all,
+)
 from feature_extraction import (
     ALL_FEATURE_NAMES,
     FEATURE_CATALOGUE,
@@ -77,7 +82,7 @@ from transcription import (
 )
 
 # ── Configuration ────────────────────────────────────────────
-API_VERSION = "3.1.0"
+API_VERSION = "3.2.0"
 MAX_UPLOAD_MB = int(os.environ.get("SPEAKSENSE_MAX_UPLOAD_MB", "25"))
 MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
 MAX_JOB_UPLOAD_MB = int(os.environ.get("SPEAKSENSE_MAX_JOB_MB", "10"))
@@ -107,7 +112,13 @@ LOG_LEVEL = os.environ.get("SPEAKSENSE_LOG_LEVEL", "INFO").upper()
 
 ALLOWED_EXT = {".wav", ".mp3", ".m4a", ".flac", ".ogg", ".webm", ".aac", ".mp4", ".opus"}
 DEMO_SAMPLE_PATH = ROOT_DIR / "sample.wav"
-MODEL_TASKS = ("age_classification", "gender_classification", "typicality_classification")
+MODEL_TASKS = (
+    "age_classification",
+    "gender_classification",
+    "typicality_classification",
+    "emotion_classification",
+    "parkinsons_research",
+)
 _REQ_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _JOB_ID_RE = re.compile(r"^[a-f0-9]{16}$")
 _GROQ_PATHS = {"/transcribe", "/transcribe/diarized", "/translate"}
@@ -206,7 +217,7 @@ def capabilities() -> dict:
     engine = transcription_engine()
     models_dir = ROOT_DIR / "models"
     loaded_tasks = [
-        t for t in ("age_classification", "gender_classification", "typicality_classification")
+        t for t in MODEL_TASKS
         if (models_dir / f"{t}_model.pkl").exists()
     ]
     return {
@@ -353,6 +364,9 @@ def _run_analysis(raw_path: str, filename: str) -> dict:
         t_cls = time.perf_counter()
         explanation = explain_all(features, classification, recording_quality=recording_quality)
         voice_index = compute_voice_quality_index(features)
+        fatigue_risk = compute_fatigue_risk(features, recording_quality=recording_quality)
+        disfluency = compute_disfluency_screening(features)
+        extended_ml = run_extended_models(features)
         norm_ms = (t_norm - t0) * 1000
         feat_ms = (t_feat - t_norm) * 1000
         cls_ms = (t_cls - t_feat) * 1000
@@ -386,6 +400,12 @@ def _run_analysis(raw_path: str, filename: str) -> dict:
             },
             "recording_quality": recording_quality,
             "voice_quality_index": voice_index,
+            "extended_screening": {
+                "emotion": extended_ml["emotion"],
+                "fatigue_risk": fatigue_risk,
+                "disfluency": disfluency,
+                "parkinsons_research": extended_ml["parkinsons_research"],
+            },
             "explanation": explanation,
             "key_features": _extract_key_features(features),
             "all_features": all_features,

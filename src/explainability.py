@@ -182,6 +182,127 @@ def compute_voice_quality_index(features: dict) -> dict:
     }
 
 
+def compute_fatigue_risk(
+    features: dict,
+    recording_quality: dict | None = None,
+) -> dict:
+    """Estimate acoustic vocal fatigue / hoarseness risk from perturbation & clarity cues."""
+    f0 = float(features.get("f0_median_hz") or features.get("f0_mean_hz") or 0.0)
+    voiced = float(features.get("voiced_fraction", 0.0) or 0.0)
+    if f0 <= 0.0 or voiced < 0.05:
+        return {
+            "score": 0,
+            "level": "unmeasured",
+            "drivers": [],
+            "quality_caution": False,
+            "note": "Insufficient voiced speech to assess vocal fatigue.",
+        }
+
+    jitter = float(features.get("jitter_local_pct", 0.0) or 0.0)
+    shimmer = float(features.get("shimmer_local_db", 0.0) or 0.0)
+    hnr = float(features.get("hnr_mean_db", 0.0) or 0.0)
+    f0_iqr = float(features.get("f0_iqr_hz", 0.0) or 0.0)
+
+    drivers: list[str] = []
+    score = 0.0
+
+    # Shimmer (true Praat dB) — strongest acoustic correlate of vocal fold edema/fatigue
+    if shimmer > 0.35:
+        pts = min(34.0, ((shimmer - 0.35) / 0.85) * 34.0)
+        score += pts
+        drivers.append(f"Elevated shimmer ({shimmer:.2f} dB vs ≤0.35 dB ref)")
+
+    # Jitter — cycle-to-cycle pitch instability
+    if jitter > 1.04:
+        pts = min(28.0, ((jitter - 1.04) / 1.8) * 28.0)
+        score += pts
+        drivers.append(f"Elevated jitter ({jitter:.2f}% vs ≤1.04% ref)")
+
+    # Reduced HNR — breathiness / incomplete glottal closure
+    if 0.0 < hnr < 20.0:
+        pts = min(26.0, ((20.0 - hnr) / 12.0) * 26.0)
+        score += pts
+        drivers.append(f"Reduced voice clarity HNR ({hnr:.1f} dB vs ≥20 dB ref)")
+
+    # Narrow pitch range (monopitch fatigue cue)
+    if 0.0 < f0_iqr < 18.0:
+        score += 12.0 * (1.0 - f0_iqr / 18.0)
+        drivers.append(f"Compressed pitch spread (IQR {f0_iqr:.1f} Hz)")
+
+    total = int(round(_clamp(score)))
+    level = "elevated" if total >= 55 else ("moderate" if total >= 25 else "low")
+    quality_caution = bool(recording_quality and recording_quality.get("grade") == "poor")
+
+    return {
+        "score": total,
+        "level": level,
+        "drivers": drivers,
+        "quality_caution": quality_caution,
+        "note": (
+            "Acoustic fatigue/hoarseness heuristic — useful for before/after voice-rest tracking, "
+            "not a medical diagnosis."
+        ),
+    }
+
+
+def compute_disfluency_screening(features: dict) -> dict:
+    """Language-agnostic timing proxy for hesitations, silent blocks, and speech fragmentation."""
+    duration = float(features.get("total_duration_sec", 0.0) or 0.0)
+    voiced = float(features.get("voiced_fraction", 0.0) or 0.0)
+    if duration < 1.0 or voiced < 0.05:
+        return {
+            "score": 0,
+            "level": "unmeasured",
+            "markers": {},
+            "drivers": [],
+            "note": "Need at least 1 second of voiced speech to evaluate fluency timing.",
+        }
+
+    pauses = int(features.get("pause_count", 0) or 0)
+    avg_pause = float(features.get("avg_pause_duration_sec", 0.0) or 0.0)
+    max_pause = float(features.get("max_pause_duration_sec", 0.0) or 0.0)
+    pause_rate = float(features.get("speech_rate_approx", 0.0) or (pauses / duration if duration > 0 else 0.0))
+    syl_rate = float(features.get("syllable_rate_hz", 0.0) or 0.0)
+    art_rate = float(features.get("articulation_rate_hz", 0.0) or 0.0)
+    gap_ratio = round(max(0.0, (art_rate - syl_rate) / art_rate), 3) if art_rate > 0.1 else 0.0
+
+    drivers: list[str] = []
+    score = 0.0
+
+    if max_pause >= 1.2:
+        score += min(32.0, ((max_pause - 1.2) / 1.8) * 32.0)
+        drivers.append(f"Long silent block/pause ({max_pause:.2f}s)")
+    if avg_pause >= 0.45:
+        score += min(24.0, ((avg_pause - 0.45) / 0.6) * 24.0)
+        drivers.append(f"Extended mean pause ({avg_pause:.2f}s)")
+    if pause_rate >= 0.75:
+        score += min(22.0, ((pause_rate - 0.75) / 1.0) * 22.0)
+        drivers.append(f"Frequent speech breaks ({pause_rate:.2f} pauses/s)")
+    if voiced < 0.48:
+        score += min(22.0, ((0.48 - voiced) / 0.30) * 22.0)
+        drivers.append(f"Fragmented voicing ({voiced * 100:.0f}% voiced)")
+
+    total = int(round(_clamp(score)))
+    level = "elevated" if total >= 55 else ("moderate" if total >= 25 else "low")
+
+    return {
+        "score": total,
+        "level": level,
+        "markers": {
+            "pause_rate_per_sec": round(pause_rate, 3),
+            "avg_pause_duration_sec": round(avg_pause, 3),
+            "max_pause_duration_sec": round(max_pause, 3),
+            "voiced_fraction": round(voiced, 3),
+            "articulation_gap_ratio": gap_ratio,
+        },
+        "drivers": drivers,
+        "note": (
+            "Acoustic hesitation/block timing proxy (language-agnostic). "
+            "Does not perform phoneme-level stuttering diagnosis."
+        ),
+    }
+
+
 def _load_model(task_name: str) -> dict | None:
     from classification import load_model_bundle
 

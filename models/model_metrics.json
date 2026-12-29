@@ -18,12 +18,16 @@
       "name": "SpeechOcean762 Child Subset",
       "repo": "ltuncay/chime-speechocean762-child-subset",
       "role": "Child speech"
+    },
+    {
+      "name": "Italian Parkinson's Voice & Speech",
+      "repo": "birgermoell/Italian_Parkinsons_Voice_and_Speech",
+      "role": "Age-matched Elderly HC vs Parkinson's (research-only screening)"
     }
   ],
   "models": {
     "age_classification": {
       "task": "age_classification",
-      "model_path": "C:\\Users\\surya\\.gemini\\antigravity\\scratch\\SpeakSense\\models\\age_classification_model.pkl",
       "model_size_kb": 274.3,
       "cv_strategy": "StratifiedGroupKFold (5-fold speaker-disjoint)",
       "architecture": "RandomForest + HistGradientBoosting + RBF-SVM (soft voting)",
@@ -56,7 +60,6 @@
     },
     "gender_classification": {
       "task": "gender_classification",
-      "model_path": "C:\\Users\\surya\\.gemini\\antigravity\\scratch\\SpeakSense\\models\\gender_classification_model.pkl",
       "model_size_kb": 332.9,
       "cv_strategy": "StratifiedGroupKFold (5-fold speaker-disjoint)",
       "architecture": "RandomForest + HistGradientBoosting + RBF-SVM (soft voting)",
@@ -89,7 +92,6 @@
     },
     "typicality_classification": {
       "task": "typicality_classification",
-      "model_path": "C:\\Users\\surya\\.gemini\\antigravity\\scratch\\SpeakSense\\models\\typicality_classification_model.pkl",
       "model_size_kb": 383.4,
       "cv_strategy": "StratifiedGroupKFold (5-fold speaker-disjoint)",
       "architecture": "RandomForest + HistGradientBoosting + RBF-SVM (soft voting)",
@@ -119,7 +121,94 @@
         "typical"
       ],
       "dataset": "TORGO Clinical Dysarthria Database (birgermoell/dysarthria, 15 speakers)"
+    },
+    "emotion_classification": {
+      "task": "emotion_classification",
+      "model_size_kb": 847.3,
+      "cv_strategy": "StratifiedGroupKFold (5-fold speaker-disjoint)",
+      "architecture": "RandomForest + HistGradientBoosting + RBF-SVM (soft voting)",
+      "samples": 384,
+      "unique_speakers": 24,
+      "class_counts": {
+        "angry": 96,
+        "calm_neutral": 96,
+        "happy_surprised": 96,
+        "sad_fearful": 96
+      },
+      "accuracy": 0.5286,
+      "balanced_accuracy": 0.5286,
+      "f1_weighted": 0.5207,
+      "f1_macro": 0.5207,
+      "roc_auc": null,
+      "confusion_matrix": [
+        [
+          71,
+          4,
+          13,
+          8
+        ],
+        [
+          5,
+          29,
+          24,
+          38
+        ],
+        [
+          21,
+          8,
+          58,
+          9
+        ],
+        [
+          10,
+          33,
+          8,
+          45
+        ]
+      ],
+      "labels": [
+        "angry",
+        "calm_neutral",
+        "happy_surprised",
+        "sad_fearful"
+      ],
+      "dataset": "RAVDESS Speech (24 actors, 4 affective prosody states)",
+      "caveat": "Speaker-disjoint 4-class acted speech prosody (chance=25%). Reflects vocal energy/pitch contour, not mental health."
+    },
+    "parkinsons_research": {
+      "task": "parkinsons_research",
+      "model_size_kb": 253.7,
+      "cv_strategy": "StratifiedGroupKFold (5-fold speaker-disjoint)",
+      "architecture": "RandomForest + HistGradientBoosting + RBF-SVM (soft voting)",
+      "samples": 368,
+      "unique_speakers": 46,
+      "class_counts": {
+        "healthy_control": 176,
+        "parkinson": 192
+      },
+      "accuracy": 0.9076,
+      "balanced_accuracy": 0.9079,
+      "f1_weighted": 0.9076,
+      "f1_macro": 0.9075,
+      "roc_auc": 0.952,
+      "confusion_matrix": [
+        [
+          161,
+          15
+        ],
+        [
+          19,
+          173
+        ]
+      ],
+      "labels": [
+        "healthy_control",
+        "parkinson"
+      ],
+      "dataset": "Italian Parkinsons Voice & Speech (age-matched Elderly HC vs PD, 15 non-MFCC features \u2014 RESEARCH ONLY)",
+      "caveat": "Cohort recording audit found inverted HNR (HC 16.6 vs PD 20.8 dB) and shimmer (HC 0.87 vs PD 0.65 dB); high CV AUC reflects dataset session differences and does NOT validate clinical screening."
     }
   },
-  "elapsed_sec": 112.5
+  "elapsed_sec": 112.5,
+  "extended_trained_at": "2026-12-29T16:51:20.051507+00:00"
 }

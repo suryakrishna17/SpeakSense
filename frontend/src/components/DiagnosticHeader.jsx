@@ -8,6 +8,7 @@ import {
   Printer,
   ShieldCheck,
 } from "lucide-react";
+import ExtendedScreening from "./ExtendedScreening";
 
 function pct(val) {
   const n = Number(val);
@@ -238,6 +239,9 @@ export default function DiagnosticHeader({
           </div>
         ))}
       </div>
+
+      {/* Extended Screening (Fatigue, Disfluency, Affective Prosody, PD Research) */}
+      <ExtendedScreening extended={result.extended_screening} />
     </div>
   );
 }

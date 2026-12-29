@@ -67,6 +67,27 @@ ATYPICAL_FEATURES = [
     "speech_rate_approx",
 ]
 
+# Prosody, energy, perturbation & spectral shape drive speaker-independent affective tone
+EMOTION_FEATURES = [
+    "f0_mean_hz", "f0_median_hz", "f0_iqr_hz", "f0_std_hz", "f0_range_hz", "f0_max_hz",
+    "rms_mean", "rms_std", "energy_entropy",
+    "spectral_centroid_mean", "spectral_centroid_std", "spectral_bandwidth_mean", "spectral_rolloff_mean",
+    "zcr_mean", "syllable_rate_hz", "voiced_fraction",
+    "jitter_local_pct", "shimmer_local_db", "hnr_mean_db",
+    *[f"mfcc_{i}_mean" for i in range(1, 14)],
+    *[f"mfcc_{i}_std" for i in range(1, 14)],
+]
+
+# Pure dysphonia & vocal timing features (excludes MFCC/spectral to reduce room/mic bias).
+# Note: Italian PD corpus still shows cohort HNR/shimmer inversion — strictly RESEARCH ONLY.
+PARKINSONS_FEATURES = [
+    "f0_std_hz", "f0_iqr_hz", "f0_range_hz",
+    "jitter_local_pct", "jitter_rap_pct", "jitter_ppq5_pct",
+    "shimmer_local_db", "shimmer_apq3_pct", "shimmer_apq5_pct",
+    "hnr_mean_db",
+    "voiced_fraction", "pause_count", "avg_pause_duration_sec", "speech_rate_approx", "syllable_rate_hz",
+]
+
 JITTER_LOCAL_CUTOFF_PCT = 1.04
 SHIMMER_LOCAL_CUTOFF_DB = 0.35
 HNR_MIN_CUTOFF_DB = 15.0
@@ -423,6 +444,43 @@ def classify_speaker(features: dict) -> dict:
             f"{gender_res['prediction'].upper()} | "
             f"{typ_res['prediction'].upper()}"
         ),
+    }
+
+
+def run_extended_models(features: dict) -> dict:
+    """Run optional trained affective prosody & Parkinson's research screening models."""
+    f0 = float(features.get("f0_median_hz") or features.get("f0_mean_hz") or 0.0)
+    voiced = float(features.get("voiced_fraction", 0.0) or 0.0)
+    duration = float(features.get("total_duration_sec", 0.0) or 0.0)
+    enough_speech = f0 > 0.0 and not (duration > 0 and voiced < 0.05)
+
+    emotion_out: dict = {"available": False}
+    if enough_speech:
+        res = predict_single(features, "emotion_classification")
+        if res.get("source") == "ensemble_ml":
+            emotion_out = {
+                "available": True,
+                **res,
+                "note": "Affective prosody estimate from 4-class RAVDESS ensemble (tone/energy, not mental health assessment).",
+            }
+
+    pd_out: dict = {"available": False}
+    if enough_speech:
+        res = predict_single(features, "parkinsons_research")
+        if res.get("source") == "ensemble_ml":
+            pd_out = {
+                "available": True,
+                "research_only": True,
+                **res,
+                "note": (
+                    "RESEARCH ONLY — trained on Italian Parkinson's Voice & Speech (age-matched Elderly HC vs PD). "
+                    "Audit warning: corpus sessions show inverted HNR/shimmer between HC & PD; do NOT interpret as medical risk."
+                ),
+            }
+
+    return {
+        "emotion": emotion_out,
+        "parkinsons_research": pd_out,
     }
 
 

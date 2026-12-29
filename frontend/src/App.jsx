@@ -259,7 +259,7 @@ export default function App() {
       eyebrow: "Model Card & Speaker-Disjoint Validation",
       title: "Trained Ensembles",
       subtitle: "Pure scikit-learn soft-voting pipelines evaluated with strict 5-fold StratifiedGroupKFold (zero speaker leakage).",
-      meta: "3 ensembles · 990 KB",
+      meta: "5 ensembles · 2.1 MB",
     },
     catalogue: {
       eyebrow: "Acoustic Reference Documentation",

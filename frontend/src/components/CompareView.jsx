@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { GitCompareArrows } from "lucide-react";
+import { AlertTriangle, CheckCircle2, GitCompareArrows } from "lucide-react";
 import {
   Legend,
   PolarAngleAxis,
@@ -83,8 +83,44 @@ export default function CompareView({ history = [] }) {
   const optionLabel = (h) =>
     `${h.result?.filename || "Recording"} (${new Date(h.savedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })})`;
 
+  // Longitudinal fatigue & clarity trend summary (Sample B vs Sample A)
+  const dShim = Number(b.shimmer_local_db ?? 0) - Number(a.shimmer_local_db ?? 0);
+  const dJit = Number(b.jitter_local_pct ?? 0) - Number(a.jitter_local_pct ?? 0);
+  const dHnr = Number(b.hnr_mean_db ?? 0) - Number(a.hnr_mean_db ?? 0);
+  const fatigueTrend =
+    dShim >= 0.12 || dJit >= 0.45 || dHnr <= -2.5
+      ? {
+          kind: "warn",
+          title: "Possible Vocal Fatigue / Strain Trend (B vs A)",
+          detail: `Δ Shimmer ${dShim >= 0 ? "+" : ""}${dShim.toFixed(2)} dB · Δ Jitter ${dJit >= 0 ? "+" : ""}${dJit.toFixed(2)}% · Δ HNR ${dHnr >= 0 ? "+" : ""}${dHnr.toFixed(1)} dB`,
+        }
+      : dShim <= -0.12 || dHnr >= 2.5
+      ? {
+          kind: "ok",
+          title: "Voice Stability Improved (B vs A)",
+          detail: `Δ Shimmer ${dShim >= 0 ? "+" : ""}${dShim.toFixed(2)} dB · Δ HNR ${dHnr >= 0 ? "+" : ""}${dHnr.toFixed(1)} dB`,
+        }
+      : null;
+
   return (
     <div className="stack-lg fade-up">
+      {fatigueTrend && (
+        <div
+          className={`notice ${fatigueTrend.kind === "warn" ? "warn" : ""}`}
+          style={fatigueTrend.kind === "ok" ? { background: "var(--emerald-soft)", borderColor: "rgba(4,120,87,0.25)", color: "var(--emerald)" } : undefined}
+          role="status"
+        >
+          {fatigueTrend.kind === "warn" ? (
+            <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
+          ) : (
+            <CheckCircle2 size={16} style={{ flexShrink: 0, marginTop: 1 }} />
+          )}
+          <div>
+            <strong>{fatigueTrend.title}</strong>
+            <div className="mono" style={{ fontSize: 12, marginTop: 2 }}>{fatigueTrend.detail}</div>
+          </div>
+        </div>
+      )}
       <div className="charts-two-col">
         <div className="panel panel-tight">
           <div className="eyebrow" style={{ color: "#0f766e", marginBottom: 8 }}>Sample A (Teal)</div>

@@ -6,6 +6,8 @@ const TASK_TITLES = {
   age_classification: "Age Group (Adult vs Child)",
   gender_classification: "Pitch Profile (Male vs Female)",
   typicality_classification: "Dysarthria Screening (Typical vs Atypical)",
+  emotion_classification: "Affective Prosody (4-Class RAVDESS)",
+  parkinsons_research: "Parkinson's Voice Proxy (Research Only)",
 };
 
 function fmtPct(v) {
@@ -71,9 +73,14 @@ export default function ModelsView() {
           return (
             <article key={task} className="panel panel-tight stack">
               <div>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                   <h2 className="section-heading" style={{ fontSize: 19 }}>{TASK_TITLES[task] || task}</h2>
-                  <span className="pill-badge cobalt mono">{m.model_size_kb} KB</span>
+                  <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                    {task === "parkinsons_research" && (
+                      <span className="pill-badge ochre" style={{ fontSize: 10 }}>RESEARCH ONLY</span>
+                    )}
+                    <span className="pill-badge cobalt mono">{m.model_size_kb} KB</span>
+                  </div>
                 </div>
                 <div style={{ fontSize: 12, color: "var(--ink-muted)", marginTop: 4 }}>
                   {m.dataset}
@@ -146,6 +153,12 @@ export default function ModelsView() {
               <div style={{ fontSize: 11.5, color: "var(--ink-muted)" }} className="mono">
                 {m.cv_strategy}
               </div>
+
+              {m.caveat && (
+                <div style={{ fontSize: 11.5, color: "var(--ochre)", background: "var(--ochre-soft, rgba(180,83,9,0.08))", padding: "8px 10px", borderRadius: 8, lineHeight: 1.45 }}>
+                  {m.caveat}
+                </div>
+              )}
             </article>
           );
         })}

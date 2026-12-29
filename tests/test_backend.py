@@ -141,6 +141,14 @@ def test_api_endpoints_end_to_end():
     assert body["all_features"]["jitter_local_pct"] > 0.0
     assert body["all_features"]["f0_median_hz"] > 0.0
 
+    # Extended screening block (fatigue, disfluency, emotion, Parkinson's research)
+    ext = body.get("extended_screening") or {}
+    assert "fatigue_risk" in ext and ext["fatigue_risk"]["level"] in ("low", "moderate", "elevated", "unmeasured")
+    assert "disfluency" in ext and ext["disfluency"]["level"] in ("low", "moderate", "elevated", "unmeasured")
+    assert ext["emotion"]["available"] is True
+    assert ext["parkinsons_research"]["available"] is True
+    assert ext["parkinsons_research"]["research_only"] is True
+
     # Model metrics card endpoint
     mm = client.get("/models/metrics")
     assert mm.status_code == 200

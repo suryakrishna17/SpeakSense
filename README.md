@@ -41,7 +41,7 @@ Speech-language pathologists (SLPs) and assistive-health teams rely on objective
 
 It unifies **three complementary layers** inside a calm **Warm Editorial Light** clinical interface (`Newsreader` + `DM Sans` + `JetBrains Mono`):
 
-1. **86-Parameter Acoustic Engine (`Praat C++` + `Librosa`)** — extracts universal vocal-tract physics (F0 median/IQR, jitter, true **dB** shimmer via `local_dB`, HNR, formants + dispersion, MFCCs, spectral contrast, energy entropy, SNR, and envelope-peak syllable rate) in **~2.37 seconds** for a 30-second recording.
+1. **86-Parameter Acoustic Engine (`Praat C++` + pure `NumPy`/`SciPy`)** — zero `librosa`/`numba`/`llvmlite` overhead. Extracts universal vocal-tract physics (F0 median/IQR, jitter, true **dB** shimmer via `local_dB`, HNR, formants + dispersion, MFCCs, spectral contrast, energy entropy, SNR, and envelope-peak syllable rate) in **~0.5–0.65 seconds** locally for a 30-second recording.
 2. **Automatic Recording Quality Gate & Composite Screening Index** — grades SNR, clipping, duration, and voicing *before* flagging voice quality, paired with a transparent 0–100 composite index (*Stability, Clarity, Fluency, Resonance, Projection*).
 3. **Universal 99+ Language Transcription & English Translation (`Groq Whisper`)** — zero-RAM cloud ASR supporting auto-detection, 34+ curated global & South Asian languages, arbitrary ISO 639-1 codes, direct speech-to-English translation, automatic RTL layout (`dir="auto"`), and **TXT / SRT / VTT / JSON / CSV / Unicode PDF** exports.
 
@@ -149,17 +149,23 @@ For speech-to-text (`POST /transcribe`), the default **`auto`** mode automatical
 
 ## 📊 Trained Model Benchmarks (Speaker-Disjoint CV)
 
-Three pure `scikit-learn` soft-voting ensembles (`RandomForestClassifier` + `HistGradientBoostingClassifier` + `RBF-SVM`, **983 KB total** compressed in `models/`) trained on real, ungated open speech datasets and evaluated with strict **speaker-disjoint 5-fold `StratifiedGroupKFold`** (zero speaker leakage across folds):
+Five pure `scikit-learn` soft-voting ensembles (`RandomForestClassifier` + `HistGradientBoostingClassifier` + `RBF-SVM`, **2.09 MB total** compressed in `models/`) trained on real, ungated open speech datasets and evaluated with strict **speaker-disjoint 5-fold `StratifiedGroupKFold`** (zero speaker leakage across folds):
 
 | Model | Dataset Source | Samples | Speakers | Balanced Acc | Weighted F1 | ROC-AUC | Size |
 |---|---|---:|---:|---:|---:|---:|---:|
 | **`age_classification`** *(Adult vs Child)* | SpeechOcean762 (ages 6–13) vs RAVDESS + healthy TORGO | 475 | 85 | **96.6%** | **96.6%** | **0.9965** | 274.3 KB |
 | **`gender_classification`** *(Male vs Female)* | RAVDESS (24 actors) + TORGO (15 speakers) | 591 | 39 | **92.5%** | **92.5%** | **0.9753** | 332.9 KB |
 | **`typicality_classification`** *(Dysarthria vs Healthy)* | TORGO Clinical Subset (`birgermoell/dysarthria`) | 399 | 15 | 60.9% | 60.5% | 0.6305 | 383.4 KB |
+| **`emotion_classification`** *(4-Class Affective Prosody)* | RAVDESS Speech (`MahiA/RAVDESS`) | 384 | 24 | 52.9% | 52.1% | — *(4-class)* | 847.3 KB |
+| **`parkinsons_research`** *(RESEARCH ONLY)* | Italian Parkinson's Voice & Speech (Elderly HC vs PD, 15 non-MFCC features) | 368 | 46 | 90.8%* | 90.8%* | 0.9520* | 253.7 KB |
 
-> **Honest Limitations:** Speaker-disjoint ablation on TORGO (15 speakers, short isolated clips) revealed raw MFCCs/spectral features overfit speaker/mic identity (`AUC 0.497`), so `typicality_classification` uses universal timing & voicing features (`voiced_fraction`, pause duration/count, pause rate → `AUC 0.630`). Treat dysarthria scores as an exploratory screening signal, not a clinical diagnosis. For `age_classification`, child samples come from SpeechOcean762 read speech while adult samples come from RAVDESS/TORGO (mild domain shift caveat).
+> **Honest Clinical & Data-Bias Notes:**
+> - **Dysarthria (`typicality_classification`):** Speaker-disjoint ablation on TORGO (15 speakers) showed raw MFCCs/spectral features overfit speaker/mic identity (`AUC 0.497`), so the model uses 5 universal timing/voicing features (`AUC 0.6305`). Treat as an exploratory triage flag only.
+> - **Affective Prosody (`emotion_classification`):** 4-class acted speech prosody (`calm_neutral`, `happy_surprised`, `sad_fearful`, `angry`; chance = `25%`). Captures vocal energy/pitch contour, not mental health.
+> - **Parkinson's Proxy (`parkinsons_research` — *RESEARCH ONLY*):** Even after removing MFCC/spectral room-tone features, a dataset audit revealed **inverted session acoustics** in the Italian PD corpus (`healthy_control` mean HNR `16.6 dB` / shimmer `0.87 dB` vs `parkinson` HNR `20.8 dB` / shimmer `0.65 dB`). That high CV score reflects cohort recording differences and **must not** be interpreted as medical risk on external microphones.
+> - **Rule-Based Screening Proxies:** **Vocal Fatigue / Hoarseness Risk** (`0–100` + longitudinal Compare trend alerts) and **Disfluency Timing** (pause/block proxies) use transparent acoustic formulas — zero fabricated ML claims.
 
-Reproduce end-to-end with `python scripts/download_and_train.py`, or inspect live out-of-fold confusion matrices via the **Models** tab (`GET /models/metrics`).
+Reproduce with `python scripts/download_and_train.py` and `python scripts/train_extended.py`, or inspect live confusion matrices and caveats in the **Models** tab (`GET /models/metrics`).
 
 ---
 
@@ -319,19 +325,27 @@ All endpoints are served from `https://speaksense-api-5zug.onrender.com`:
 
 | Method | Endpoint | Description |
 |---|---|---|
-| `GET` | `/` | API metadata, version (`3.0.0`), and live capabilities |
-| `GET` | `/health` | Health status, feature count (`86`), capabilities, and limits |
+| `GET` | `/` | API metadata, version (`3.2.0`), and live capabilities |
+| `GET` | `/health` | Liveness probe, feature count (`86`), capabilities, and limits |
+| `GET` | `/ready` | Readiness probe verifying pre-warmed ML models & optional Redis |
+| `GET` | `/metrics` | Prometheus `0.0.4` metrics *(optional `SPEAKSENSE_METRICS_TOKEN`)* |
+| `GET` | `/models/metrics` | Speaker-disjoint CV metrics, confusion matrices & dataset caveats |
 | `GET` | `/languages` | Default (`auto`), `accepts_any_iso2`, and 34 curated languages |
 | `GET` | `/features/catalogue` | Full 9-family acoustic parameter taxonomy with units & clinical notes |
 | `GET` | `/demo/sample` | Serves the bundled 30s demo recording (`sample.wav`) |
-| `POST` | `/analyze` | Normalizes audio; returns 86 features, contours, quality gate, index & verdict |
+| `POST` | `/analyze` | Normalizes audio; returns 86 features, contours, quality gate, index & extended screening (`SHA-256` cached) |
+| `POST` | `/v2/jobs/analyze` | Async analysis job (`202 Accepted`) backed by Redis workers or local pool |
+| `GET` | `/v2/jobs/{job_id}` | Poll status/result of an async analysis job |
+| `GET/POST/DELETE` | `/v2/screenings` | Optional multi-tenant anonymized summaries (`DATABASE_URL` + `SPEAKSENSE_API_KEYS`) |
 | `POST` | `/transcribe?language=auto` | Transcribes speech in any of 99+ Whisper languages (`auto` or ISO 639-1) |
 | `POST` | `/transcribe/diarized?language=auto` | Speaker-diarized transcription when `pyannote` is installed, else single-speaker |
 | `POST` | `/translate` | Translates speech from any spoken language directly into English (Groq Whisper) |
-| `POST` | `/report` | Streams an in-memory Warm Editorial diagnostic PDF (`application/pdf`) |
+| `POST` | `/report` | Streams an in-memory Clinical Acoustics diagnostic PDF (`application/pdf`) |
 | `GET` | `/train/info` | Model artifact presence & whether training endpoints are enabled |
 | `GET` | `/train/status` | Background training job status |
 | `POST` | `/train/run` | Trigger local training pipeline *(gated: `403` unless `SPEAKSENSE_ENABLE_TRAINING=true`)* |
+
+See [`docs/SCALING.md`](docs/SCALING.md) for horizontal scaling with Docker Compose (`--scale worker=4`), Redis, Postgres, Cloud Run, and Fly.io.
 
 ---
 
